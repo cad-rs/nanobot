@@ -1,5 +1,5 @@
 //! The generic project container: directory layout, session index, and the
-//! checksummed manifest machinery (extracted from the ocad project layer —
+//! checksummed manifest machinery (extracted from the harn project layer —
 //! the CAD-specific manifest fields stayed with the product).
 //!
 //! A **project** is the container of one design effort: the member-document
@@ -7,8 +7,8 @@
 //! index, and product extension fields. On disk it is a directory: a root
 //! manifest plus a state directory ([`ProjectPaths`] documents the layout).
 //! The neutral names are `project.toml` + `.harness/`; a product pins its own
-//! file names through [`ProjectPaths::named`] (ocad keeps `project.ocad.toml`
-//! + `.ocad/`, for example).
+//! file names through [`ProjectPaths::named`] (harn keeps `project.harn.toml`
+//! + `.harn/`, for example).
 //!
 //! The manifest type is the product's: it implements [`Manifest`] (validation,
 //! checksum access, the session index, project info) and the container
@@ -60,8 +60,8 @@ impl ProjectPaths {
     }
 
     /// A product-flavored layout: the manifest file name and the state
-    /// directory name are the product's to pin (ocad keeps
-    /// `project.ocad.toml` + `.ocad/`, for example).
+    /// directory name are the product's to pin (harn keeps
+    /// `project.harn.toml` + `.harn/`, for example).
     pub fn named(
         root: impl Into<PathBuf>,
         manifest_file: &str,
@@ -607,10 +607,10 @@ mod tests {
         assert!(paths.resolve("/abs.step").is_err());
         assert!(paths.resolve("a/../../b.step").is_err());
 
-        let named = ProjectPaths::named("C:/projects/bracket", "project.ocad.toml", ".ocad");
+        let named = ProjectPaths::named("C:/projects/bracket", "project.harn.toml", ".harn");
         assert_eq!(
             named.manifest(),
-            std::path::Path::new("C:/projects/bracket").join("project.ocad.toml")
+            std::path::Path::new("C:/projects/bracket").join("project.harn.toml")
         );
     }
 

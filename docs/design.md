@@ -3,9 +3,9 @@
 > 本文是**第 0 步：定契约**。目标不是写代码，而是把「什么是框架、什么是产品」定成
 > 后面每一步的验收标准。
 >
-> 来源：从 `apps/ocad`（AI CAD 设计工作台）抽取通用 agent 框架到独立仓库
+> 来源：从 `apps/harn`（AI CAD 设计工作台）抽取通用 agent 框架到独立仓库
 > `cad-rs/nanobot`（remote: https://github.com/cad-rs/nanobot.git）。
-> 上游产品是 ocad，留在 rcad-pro；框架被 rcad-pro 以 git submodule 方式消费
+> 上游产品是 harn，留在 rcad-pro；框架被 rcad-pro 以 git submodule 方式消费
 > ——与 `cad-rs/workbench-rs` 之于 creator 的关系同构。
 >
 > **修订 2026-10-22**：范围扩大——nanobot 除内核外**还要提供 gpui 壳、脚本化插件界面、
@@ -36,11 +36,11 @@
 > 设置 / 快捷键对话框（后三项属于 workbench-rs 的文档模型与界面，nanobot 的
 > 会话是追加式事件日志，没有对应物）。
 >
-> 相关文档（rcad-pro 侧）：`docs/design-harness.md`（ocad 产品设计）、
-> `docs/design-harness-architecture.md`（ocad 插件化架构，本设计的输入）、
+> 相关文档（rcad-pro 侧）：`docs/design-harness.md`（harn 产品设计）、
+> `docs/design-harness-architecture.md`（harn 插件化架构，本设计的输入）、
 > `docs/agent-native-layering-principles.md`（分层原则）、
 > `docs/agent-host-survey-20261015.md`（自持/借用边界调研）。
-> 与 ocad 产品设计的冲突时以 `design-harness.md` 为准；本设计只覆盖「抽出来的框架长什么样」。
+> 与 harn 产品设计的冲突时以 `design-harness.md` 为准；本设计只覆盖「抽出来的框架长什么样」。
 
 ---
 
@@ -61,7 +61,7 @@ harness 一词沿用 `design-harness.md` §9.1：**承力框架 / 试验台架**
 nanobot 是三层，层间依赖单向（内核不知道壳的存在）：
 
 ```
-┌─ 产品层（ocad，留在 rcad-pro）──────────────────────────────┐
+┌─ 产品层（harn，留在 rcad-pro）──────────────────────────────┐
 │  CAD 引擎 / CAD 工具体 / CAD 验证器 / 领域 skill 包           │
 └───────────────┬─────────────────────────────────────────────┘
                 │ 实现产品契约（§4）
@@ -119,32 +119,32 @@ tokio 的 `rt-multi-thread` 或运行时入口——tokio 在 wasm32-unknown-unk
 
 | crate | LOC | 依赖 | rcad/CAD 耦合 |
 |---|---|---|---|
-| `ocad-cordis` | 636 | **零依赖** | **无** |
-| `ocad-llm` | 936 | reqwest / eventsource-stream / futures-* | **无** |
-| `ocad-agent` | 1476 | `ocad-llm`/`session`/`tools` + **`ocad-engine`/`ocad-verify`** | `EngineExecutor` 一个具体执行器 |
-| `ocad-session` | 1313 | serde / serde_json / web-time | `proposal.rs`(229) + 4 个 `sketch_proposal/*` 事件 |
-| `ocad-tools` | 11467 | serde / serde_json / thiserror | `sketch_ai/`(≈9.5k) + `builtin.rs`(173) + `contract.rs` 名字映射 |
-| `ocad-skills` | 1347 | `ocad-cordis` | `builtins.rs` 的 5 个 CAD skill |
-| `ocad-boot` | 1128 | serde / toml / uuid / crc32fast | `DocumentKind`、`.cadx`、`units`/`materials`、`CheckConfig` |
+| `harn-cordis` | 636 | **零依赖** | **无** |
+| `harn-llm` | 936 | reqwest / eventsource-stream / futures-* | **无** |
+| `harn-agent` | 1476 | `harn-llm`/`session`/`tools` + **`harn-engine`/`harn-verify`** | `EngineExecutor` 一个具体执行器 |
+| `harn-session` | 1313 | serde / serde_json / web-time | `proposal.rs`(229) + 4 个 `sketch_proposal/*` 事件 |
+| `harn-tools` | 11467 | serde / serde_json / thiserror | `sketch_ai/`(≈9.5k) + `builtin.rs`(173) + `contract.rs` 名字映射 |
+| `harn-skills` | 1347 | `harn-cordis` | `builtins.rs` 的 5 个 CAD skill |
+| `harn-boot` | 1128 | serde / toml / uuid / crc32fast | `DocumentKind`、`.cadx`、`units`/`materials`、`CheckConfig` |
 
 三条结论：
 
-1. **三个 crate 可以直接整体搬走**：`ocad-cordis`（零依赖）、`ocad-llm`、
-   `ocad-agent` 减去一个 `EngineExecutor`（60 行）。
-2. **三个 crate 的通用核很小**：`ocad-session` 通用核约 850 行（总 1313），
-   `ocad-tools` 通用核约 350 行（总 11467），`ocad-skills` 通用核约 940 行（总 1347）。
+1. **三个 crate 可以直接整体搬走**：`harn-cordis`（零依赖）、`harn-llm`、
+   `harn-agent` 减去一个 `EngineExecutor`（60 行）。
+2. **三个 crate 的通用核很小**：`harn-session` 通用核约 850 行（总 1313），
+   `harn-tools` 通用核约 350 行（总 11467），`harn-skills` 通用核约 940 行（总 1347）。
    拆分是机械的，不是重构。
-3. **CAD 耦合是反向的**：`ocad-tools` 的依赖里没有任何 rcad crate；
-   CAD 侧（`ocad-sketch-host`）依赖 `ocad-tools` 并实现它的 trait。
+3. **CAD 耦合是反向的**：`harn-tools` 的依赖里没有任何 rcad crate；
+   CAD 侧（`harn-sketch-host`）依赖 `harn-tools` 并实现它的 trait。
    把通用核搬走不会切断任何 CAD 调用路径。
 
 另有一条旁证说明内核确实已被共享：`apps/rcad-agent-server`（MCP server）已经依赖
-`ocad-session` + `ocad-tools`。这不是「为对齐而抽」，而是「已经在被两处用」。
+`harn-session` + `harn-tools`。这不是「为对齐而抽」，而是「已经在被两处用」。
 
 ### 2.1 一个必须先处理的问题：装配点住在产品里
 
-真正的「Harness 装配」是 `apps/ocad/src/agent_host.rs::assemble()`（60 行），
-不是 `ocad-boot`——`ocad-boot` 只是项目/manifest 层（其 lib 文档自述
+真正的「Harness 装配」是 `apps/harn/src/agent_host.rs::assemble()`（60 行），
+不是 `harn-boot`——`harn-boot` 只是项目/manifest 层（其 lib 文档自述
 「no gpui, no workbench」），且它**没有** `Harness` 结构体
 （工作区里唯一的 `Harness` 在 `libs/rcad-harness/src/model.rs:91`，
 那是线束/电缆 CAD 域模型，与 agent harness 无关）。
@@ -153,23 +153,23 @@ tokio 的 `rt-multi-thread` 或运行时入口——tokio 在 wasm32-unknown-unk
 
 ### 2.2 一段不该抽的死代码
 
-`ocad-boot/src/config.rs`（Bundle / Profile / Patch 配置组合，300 行）
+`harn-boot/src/config.rs`（Bundle / Profile / Patch 配置组合，300 行）
 **没有任何生产调用者**——只被自己的 `lib.rs` re-export 和自己的测试引用
 （`design-harness-architecture.md` §8 描述的 bundle/profile/patch 组合「仍待 M3」）。
 
 把它抽进框架，就是仓库纪律里「不为对齐而建空壳」的教科书案例。
-处理方式：**删**，或者在 ocad 里接上再抽。本文按「删」规划。
+处理方式：**删**，或者在 harn 里接上再抽。本文按「删」规划。
 
 ### 2.3 壳与渲染的现状
 
-- **ocad 有壳，但没有插件化界面**。`libs/ocad-shell`（3204 行）是硬编码的 gpui 壳
+- **harn 有壳，但没有插件化界面**。`libs/harn-shell`（3204 行）是硬编码的 gpui 壳
   （会话列表 + 会话工作区 + 领域面板），**没有任何 Rhai/脚本插件机制**
-  （`grep -rn rhai libs/ocad-*/src` 零命中）。产品想要「插件提供自定义界面」，
+  （`grep -rn rhai libs/harn-*/src` 零命中）。产品想要「插件提供自定义界面」，
   今天做不到。
-- **ocad 有视口，但渲染不是插件化的**。`libs/ocad-viewport`（552 行）是
+- **harn 有视口，但渲染不是插件化的**。`libs/harn-viewport`（552 行）是
   wgpu↔gpui 零拷贝互操作（`WgpuContextHandle::from_window` → `WgpuRenderTarget`
   → `WgpuRenderer` → `window.paint_surface(SurfaceSource::Texture)`），
-  由 `ocad-shell` 直接组装；creator 经 `apps/creator/src/rcad_view.rs`
+  由 `harn-shell` 直接组装；creator 经 `apps/creator/src/rcad_view.rs`
   包成 `wb::ViewInstance`。**它的依赖是 CAD 的**（`rcad-render` 的
   `Mesh`/`Camera`/`SceneObjectUpload`/`WgpuRenderer`），
   所以「渲染机制」通用、「场景类型」是产品的。
@@ -191,35 +191,35 @@ tokio 的 `rt-multi-thread` 或运行时入口——tokio 在 wasm32-unknown-unk
 
 | crate | 来源 | 职责 |
 |---|---|---|
-| `nanobot-cordis` | `ocad-cordis` 整体搬 | 插件内核：`Context` / `Events` / `Fiber` / `Disposable` |
-| `nanobot-llm` | `ocad-llm` 整体搬 | `LlmAdapter` 缝 + `StreamChunk` / `BlockAssembler` + 内置适配器 |
-| `nanobot-session` | `ocad-session` 的通用核 | 事件日志 + 单调 seq + `derive_messages()` + JSONL + 时间旅行 fork |
-| `nanobot-tools` | `ocad-tools` 的通用核 | `ToolRegistry` + 三道瀑布 + `ApprovalPolicy` |
-| `nanobot-agent` | `ocad-agent` 去掉 `EngineExecutor` | `Agent` / `Inbox` / turn-step 驱动 / `Plan` 状态机 |
-| `nanobot-skills` | `ocad-skills` 去掉 CAD builtins | skill manifest → 监听器组合（fiber 语义） |
+| `nanobot-cordis` | `harn-cordis` 整体搬 | 插件内核：`Context` / `Events` / `Fiber` / `Disposable` |
+| `nanobot-llm` | `harn-llm` 整体搬 | `LlmAdapter` 缝 + `StreamChunk` / `BlockAssembler` + 内置适配器 |
+| `nanobot-session` | `harn-session` 的通用核 | 事件日志 + 单调 seq + `derive_messages()` + JSONL + 时间旅行 fork |
+| `nanobot-tools` | `harn-tools` 的通用核 | `ToolRegistry` + 三道瀑布 + `ApprovalPolicy` |
+| `nanobot-agent` | `harn-agent` 去掉 `EngineExecutor` | `Agent` / `Inbox` / turn-step 驱动 / `Plan` 状态机 |
+| `nanobot-skills` | `harn-skills` 去掉 CAD builtins | skill manifest → 监听器组合（fiber 语义） |
 | `nanobot-boot` | 新写（装配）+ 项目容器 | `Harness` 装配 + CLI 模式 + 自检 + 项目容器 |
 
 壳层（gpui / wgpu）：
 
 | crate | 来源 | 职责 |
 |---|---|---|
-| `nanobot-gpu` | 从 `ocad-viewport` 抽机制 | wgpu↔gpui 桥：共享设备 + 离屏目标 + 零拷贝合成；**渲染槽**（见 §4.9） |
+| `nanobot-gpu` | 从 `harn-viewport` 抽机制 | wgpu↔gpui 桥：共享设备 + 离屏目标 + 零拷贝合成；**渲染槽**（见 §4.9） |
 | `nanobot-rhai` | 照 `workbench-rhai` 再造 | Rhai 脚本插件宿主：manifest → 命令/面板/视图/工具栏（见 §4.8） |
-| `nanobot-ui` | 从 `ocad-shell` 抽通用壳 | gpui 工作台：会话工作区 + 对话流 + plan 审查 + 审批面 + 停靠面板（见 §4.8） |
+| `nanobot-ui` | 从 `harn-shell` 抽通用壳 | gpui 工作台：会话工作区 + 对话流 + plan 审查 + 审批面 + 停靠面板（见 §4.8） |
 
-产品侧（留在 rcad-pro，前缀 `ocad-` 不变）：
+产品侧（留在 rcad-pro，前缀 `harn-` 不变）：
 
 | crate | 说明 |
 |---|---|
-| `ocad-engine` | CAD 引擎传输边界，**100% 产品** |
-| `ocad-render` | CAD 渲染器（`Mesh`/`Camera`/`WgpuRenderer`），**产品**（从 rcad-render 视角） |
-| `ocad-shell` | 从 `ocad-shell` 留下的 CAD 面板（特征树/属性/检查/材料/规则/diff） |
-| `ocad-verify` | 写入门与验证器，**产品**（机制考虑提升为框架能力，见 §4.4） |
-| `ocad-sketch-host` | AI-1/AI-3 草图工具后端，**产品** |
-| `ocad-tools` | 从 `ocad-tools` 拆出的 CAD 工具体 + `sketch_ai/` |
-| `ocad-skills` | 从 `ocad-skills` 拆出的 CAD builtins |
-| `ocad-project` | 项目 manifest 的 CAD 扩展（见 §4.7） |
-| `apps/ocad` | 产品二进制（装配 + 壳 + CLI） |
+| `harn-engine` | CAD 引擎传输边界，**100% 产品** |
+| `harn-render` | CAD 渲染器（`Mesh`/`Camera`/`WgpuRenderer`），**产品**（从 rcad-render 视角） |
+| `harn-shell` | 从 `harn-shell` 留下的 CAD 面板（特征树/属性/检查/材料/规则/diff） |
+| `harn-verify` | 写入门与验证器，**产品**（机制考虑提升为框架能力，见 §4.4） |
+| `harn-sketch-host` | AI-1/AI-3 草图工具后端，**产品** |
+| `harn-tools` | 从 `harn-tools` 拆出的 CAD 工具体 + `sketch_ai/` |
+| `harn-skills` | 从 `harn-skills` 拆出的 CAD builtins |
+| `harn-project` | 项目 manifest 的 CAD 扩展（见 §4.7） |
+| `apps/harn` | 产品二进制（装配 + 壳 + CLI） |
 | `apps/rcad-agent-server` | MCP server，内核的第二个消费者 |
 
 **依赖方向（禁止成环）**：
@@ -233,8 +233,8 @@ nanobot-gpu ─► nanobot-ui
 nanobot-rhai ─► nanobot-ui
 nanobot-boot ─► nanobot-ui（装配产物 = 内核 + 壳）
 
-apps/ocad ─► nanobot-boot + ocad-project + ocad-engine + ocad-shell + ocad-gpu
-rcad-agent-server ─► nanobot-session + nanobot-tools + ocad-sketch-host
+apps/harn ─► nanobot-boot + harn-project + harn-engine + harn-shell + harn-gpu
+rcad-agent-server ─► nanobot-session + nanobot-tools + harn-sketch-host
 ```
 
 **内核层不得依赖壳层**：`nanobot-cordis`/`llm`/`session`/`tools`/`agent`/`skills`/`boot`
@@ -244,9 +244,9 @@ rcad-agent-server ─► nanobot-session + nanobot-tools + ocad-sketch-host
 
 用脚本检查，不靠自觉：
 
-1. `nanobot-*` **内核** crate 的依赖里**不得出现** `rcad-*` / `ocad-*` / `gpui*` / `wgpu`。
+1. `nanobot-*` **内核** crate 的依赖里**不得出现** `rcad-*` / `harn-*` / `gpui*` / `wgpu`。
 2. 内核 crate 的依赖里**不得出现** tokio 的 `rt-multi-thread` 或运行时入口。
-3. `ocad-shell` / `ocad-agent` 类的产品 crate **不得**被内核 crate 反向依赖。
+3. `harn-shell` / `harn-agent` 类的产品 crate **不得**被内核 crate 反向依赖。
 4. provider 类型只能出现在 `nanobot-llm` 的适配器实现内部；
    `nanobot-session` / plan / 锚定不得出现 provider 类型。
 5. **`nanobot-gpu` 的共享设备是唯一的 wgpu 入口**：产品与插件的自定义渲染必须经
@@ -270,7 +270,7 @@ nanobot 的壳层与 workbench-rs 用同一套 gpui 栈、同一组 pin：
 `.vendor` 只剩垫片和打过补丁的 `gpui-rhai`；`gpui-ce` 与 `gpui-component` 的整树
 vendor 已删除。
 
-**风险**：rcad-pro 同时依赖 workbench-rs（creator 基座）与 nanobot（ocad 基座）。
+**风险**：rcad-pro 同时依赖 workbench-rs（creator 基座）与 nanobot（harn 基座）。
 两处的 gpui-fast `rev`（或 `gpui-pre` 垫片）若不一致，**同一个构建里会出现两个 gpui
 核**——类型不互通，wgpu 版本错位则 Web 上的纹理共享无法通过类型检查。
 
@@ -297,8 +297,8 @@ nanobot 需要同构的一份。**一个 design harness 产品要提供 10 样�
 
 ```toml
 [harness]
-id = "com.rcad.ocad"
-name = "ocad"
+id = "com.rcad.harn"
+name = "harn"
 version = "0.1.0"              # 缺省取 CARGO_PKG_VERSION
 backend = "gpui"               # 诊断标签
 
@@ -317,15 +317,15 @@ model = "gpt-6"
 
 ### 4.2 工具后端：泛化后的 `ToolExecutor`
 
-**现状是最需要先修的一个点**：`ocad-agent/src/agent.rs` 的 `ToolExecutor` trait
+**现状是最需要先修的一个点**：`harn-agent/src/agent.rs` 的 `ToolExecutor` trait
 有 6 个方法，其中 4 个的默认实现直接漏出 CAD 类型：
 
 ```rust
-fn apply(&self, ...)   -> ocad_verify::ContractedWrite;
-fn snapshot(&self)     -> Option<ocad_engine::DocumentSnapshot>;
+fn apply(&self, ...)   -> harn_verify::ContractedWrite;
+fn snapshot(&self)     -> Option<harn_engine::DocumentSnapshot>;
 fn point_inside(&self, points: &[[f64; 3]]) -> Option<Vec<bool>>;
-fn checkpoint(&self)   -> Option<ocad_engine::DocumentCheckpoint>;
-fn restore(&self, checkpoint: ocad_engine::DocumentCheckpoint);
+fn checkpoint(&self)   -> Option<harn_engine::DocumentCheckpoint>;
+fn restore(&self, checkpoint: harn_engine::DocumentCheckpoint);
 ```
 
 泛化后的形状（**裁决点 A**，见 §6）：
@@ -369,12 +369,12 @@ pub struct WriteOutcome {
 用 `Box<dyn RestorePoint>` 而不是泛型参数，是为了保持 `Arc<dyn ToolExecutor>`
 的对象安全（泛型关联类型会让 trait 失去 dyn 兼容）。
 
-**要搬回产品的**：`EngineExecutor`（`ocad-agent/src/agent.rs:104-157`）——
-它是 `ocad-engine::Engine` 的薄包装，100% 产品代码。
+**要搬回产品的**：`EngineExecutor`（`harn-agent/src/agent.rs:104-157`）——
+它是 `harn-engine::Engine` 的薄包装，100% 产品代码。
 
 ### 4.3 事件词汇：基词汇 + 开放 `Extension`
 
-**现状**：`ocad-session/src/event.rs` 的 `SessionEvent` 有 25 个变体
+**现状**：`harn-session/src/event.rs` 的 `SessionEvent` 有 25 个变体
 （其 lib 文档自述「24 种」，实测 25——文档略滞后）。判断如下：
 
 - **harness 通用**（留在框架）：`turn/start|end`、`step/start|end`、`user/message`、
@@ -386,7 +386,7 @@ pub struct WriteOutcome {
   `proposal.rs`(229 行) 的 `replay_sketch_proposals`）。
 
 `check/*` 与 `geometry/revision` 是**通用**的：验证与修订通知是任何 design harness
-都需要的（`ocad-verify` 的检查面板、引擎侧修订跨线到 UI），所以留在基词汇。
+都需要的（`harn-verify` 的检查面板、引擎侧修订跨线到 UI），所以留在基词汇。
 
 开放变体（**裁决点 B**，见 §6）：
 
@@ -405,12 +405,12 @@ Extension {
 询问产品注册的 projector（**没有 projector 就不进模型历史**，只服务 UI 回放与审计）。
 这条规则沿用参考实现的 "Model-visible means logged"：**模型能看到的必然已落日志**。
 
-这样 `ocad-session` 的 4 个变体 + 4 个 `*Record` + `proposal.rs` 整体退回产品，
-`nanobot-session` 彻底干净，`replay_sketch_proposals` 搬进 `ocad-sketch-host`。
+这样 `harn-session` 的 4 个变体 + 4 个 `*Record` + `proposal.rs` 整体退回产品，
+`nanobot-session` 彻底干净，`replay_sketch_proposals` 搬进 `harn-sketch-host`。
 
 ### 4.4 工具契约：`ToolContract` 泛化 + 写入门提升
 
-**现状**：`ocad-tools/src/contract.rs` 的
+**现状**：`harn-tools/src/contract.rs` 的
 `ToolContract { ReadOnly, AddsOneFeature, RebuildsSolid, SetsParameter, ResetsDocument, Mutates }`
 ——「加一个特征 / 重建实体」是 CAD 名词。
 
@@ -429,7 +429,7 @@ pub enum ToolContract {
 }
 ```
 
-**写入门提升为框架能力（裁决点 E）**：`ocad-verify` 的
+**写入门提升为框架能力（裁决点 E）**：`harn-verify` 的
 `apply_verified`（checkpoint → 写 → 快照 → 验证 → 失败回滚）与 `check_contract`
 现在是 CAD 类型绑定的，但**模式是通用的**：「agent 说要做 X，验证它真做了 X，
 否则回滚」对任何 design harness 都成立。框架在 `nanobot-tools` 的 post-execute
@@ -437,7 +437,7 @@ pub enum ToolContract {
 
 ### 4.5 装配：`Harness` 构建器
 
-把 `apps/ocad/src/agent_host.rs::assemble()` 上升为框架能力。形状对标
+把 `apps/harn/src/agent_host.rs::assemble()` 上升为框架能力。形状对标
 `workbench-core/src/app.rs` 的 `WorkbenchAppBuilder`：
 
 ```rust
@@ -468,8 +468,8 @@ harness.agent.run().await;
 
 ### 4.6 CLI 模式与自检
 
-照抄 workbench-rs 的 `cli.rs` + `selfcheck.rs`，这是 ocad 现在缺的最明显的一块
-（ocad 的 CLI 在 `apps/ocad/src/main.rs` 里硬编码，产品身份写死在代码里）。
+照抄 workbench-rs 的 `cli.rs` + `selfcheck.rs`，这是 harn 现在缺的最明显的一块
+（harn 的 CLI 在 `apps/harn/src/main.rs` 里硬编码，产品身份写死在代码里）。
 
 ```rust
 pub enum CliMode { Run, Selfcheck, CrashProbe }
@@ -488,7 +488,7 @@ pub fn crash_probe_exit(make: impl Fn() -> Harness) -> i32;
 
 ### 4.7 项目容器：通用核 + 产品扩展
 
-`ocad-boot` 的 `ProjectPaths`（纯路径算术）与 `Project`/`SessionIndex`/CRC32
+`harn-boot` 的 `ProjectPaths`（纯路径算术）与 `Project`/`SessionIndex`/CRC32
 校验是**通用**的；`ProjectManifest` 的字段有 CAD 名词：
 
 ```rust
@@ -499,8 +499,8 @@ pub checks: CheckConfig                                          // CAD 检查
 ```
 
 裁决点 D（§6）：框架的项目 manifest 用中性名词（`kind: String` 或产品提供的枚举），
-CAD 字段由产品通过 manifest 扩展携带。`ocad-boot` 拆成
-`nanobot-boot`（通用容器）+ `ocad-project`（CAD manifest 扩展）。
+CAD 字段由产品通过 manifest 扩展携带。`harn-boot` 拆成
+`nanobot-boot`（通用容器）+ `harn-project`（CAD manifest 扩展）。
 
 ### 4.8 壳与插件化界面（新增）
 
@@ -614,7 +614,7 @@ pub fn viewport_element<C: ViewportContent>(viewport: &Rc<RefCell<Viewport<C>>>)
 吃自己的场景类型、往给定的 view 里画）；框架提供**槽**。
 
 ```rust
-// 产品侧（ocad-gpu 或 ocad-shell 的视口）
+// 产品侧（harn-gpu 或 harn-shell 的视口）
 impl nanobot_gpu::ViewportContent for CadViewport {
     fn input(&mut self, input: ViewportInput) -> bool { self.camera.apply(input) }
     fn draw(&mut self, gpu: &Gpu, view: &wgpu::TextureView, size: (u32, u32)) {
@@ -652,46 +652,46 @@ impl nanobot_gpu::ViewportSlot for CadViewportSlot {
 
 ### 第 1 步：搬纯的，验证 submodule 接线
 
-建 `cad-rs/nanobot`，搬 `ocad-cordis` → `nanobot-cordis`、`ocad-llm` → `nanobot-llm`；
+建 `cad-rs/nanobot`，搬 `harn-cordis` → `nanobot-cordis`、`harn-llm` → `nanobot-llm`；
 rcad-pro 以 git submodule 消费（照 workbench-rs：workspace `exclude` + path 依赖
 + `[patch.crates-io]` 镜像 + CI 的 `submodules: recursive`）。
 
 **验收**：rcad-pro 在引入 submodule 的情况下 `cargo check` 通过；
-`nanobot-cordis`/`nanobot-llm` 的依赖树里没有任何 ocad/rcad 名字。
+`nanobot-cordis`/`nanobot-llm` 的依赖树里没有任何 harn/rcad 名字。
 **这一步零风险，但把最麻烦的仓库接线问题提前暴露。**
 
 ### 第 2 步：挖出三个混合 crate 的通用核
 
-- `ocad-session` → `nanobot-session`（去 sketch 变体 + `proposal.rs`，加 `Extension`）
-- `ocad-tools` → `nanobot-tools`（去 `sketch_ai/` + `builtin.rs`，泛化 `ToolContract`）
-- `ocad-skills` → `nanobot-skills`（去 CAD builtins）
-- `ocad-agent` → `nanobot-agent`（去 `EngineExecutor`）
+- `harn-session` → `nanobot-session`（去 sketch 变体 + `proposal.rs`，加 `Extension`）
+- `harn-tools` → `nanobot-tools`（去 `sketch_ai/` + `builtin.rs`，泛化 `ToolContract`）
+- `harn-skills` → `nanobot-skills`（去 CAD builtins）
+- `harn-agent` → `nanobot-agent`（去 `EngineExecutor`）
 
 **验收**：`cargo check -p nanobot-*` 通过；内核 crate 依赖树零 CAD 零 gpui；
-ocad 侧 `use nanobot_*::...` 后功能不回退；事件回放测试（记录/回放同一会话日志，
+harn 侧 `use nanobot_*::...` 后功能不回退；事件回放测试（记录/回放同一会话日志，
 `derive_messages()` 与最终文档字节一致）。
 
 ### 第 3 步：装配 + CLI/自检 + 项目容器
 
 - 写 `nanobot-boot`：`Harness` 构建器、`harness.toml`、CLI 模式、自检。
-- `assemble()` 从 `apps/ocad` 升到框架。
-- `ocad-boot` 拆成 `nanobot-boot` 的通用容器 + `ocad-project` 的 CAD 扩展。
-- `ocad-boot/src/config.rs` 按 §2.2 删除。
+- `assemble()` 从 `apps/harn` 升到框架。
+- `harn-boot` 拆成 `nanobot-boot` 的通用容器 + `harn-project` 的 CAD 扩展。
+- `harn-boot/src/config.rs` 按 §2.2 删除。
 
-**验收**：ocad 的 `--selfcheck` 跑 nanobot 的自检套件并全绿（probe 式 SKIP 生效）；
+**验收**：harn 的 `--selfcheck` 跑 nanobot 的自检套件并全绿（probe 式 SKIP 生效）；
 产品 `main` 收敛到「装配 + CLI 转发」几十行（对标 creator 的 `main.rs`）。
 
 ### 第 3.5 步：壳层与插件化界面（新增）
 
-- `nanobot-gpu`：从 `ocad-viewport` 抽机制（共享设备 + 离屏目标 + 零拷贝），
-  产品渲染器留在 ocad；`gpu_requirements()` 随槽走。
+- `nanobot-gpu`：从 `harn-viewport` 抽机制（共享设备 + 离屏目标 + 零拷贝），
+  产品渲染器留在 harn；`gpu_requirements()` 随槽走。
 - `nanobot-rhai`：照 workbench-rhai 造宿主（manifest → 面板/视图/命令/工具栏）。
-- `nanobot-ui`：从 `ocad-shell` 抽通用壳（会话列表 + 会话工作区 + 对话流 +
+- `nanobot-ui`：从 `harn-shell` 抽通用壳（会话列表 + 会话工作区 + 对话流 +
   plan 审查 + 审批面 + 停靠面板）；CAD 领域面板（特征树/属性/检查/材料/规则）
-  留在 `ocad-shell`。
+  留在 `harn-shell`。
 - 插件目录约定 + `plugin.toml` manifest + `api_version` 校验 + 装载隔离。
 
-**验收**：ocad 装一个第三方插件，插件贡献的面板/视图出现在界面上并可交互；
+**验收**：harn 装一个第三方插件，插件贡献的面板/视图出现在界面上并可交互；
 一个插件携带的自定义渲染视图能画出来（经 `nanobot-gpu` 共享槽）；
 内核层 `cargo check` 不出现 gpui/wgpu。
 
@@ -711,7 +711,7 @@ ocad 侧 `use nanobot_*::...` 后功能不回退；事件回放测试（记录/�
 | A | `ToolExecutor` 的回滚点用 `Box<dyn RestorePoint>` 还是泛型关联类型？ | **type-erased** | 泛型关联类型会让 trait 失去 dyn 兼容，而 `Agent` 内部就是 `Arc<dyn ToolExecutor>`；产品侧 downcast 一次即可恢复静态类型 |
 | B | 事件词汇用开放 `Extension` 变体，还是把 `Session` 做成泛型？ | **`Extension`** | 泛型会让每个产品重定义 turn/step/user/assistant/tool 基事件，重复且易漂移；`Extension` 保持 `Session` 非泛型、日志自描述 |
 | C | `ToolContract` 的领域语义（`adds_one_feature` 等）进不进框架？ | **不进**，只留 `ReadOnly`/`Mutating` + `Custom(&'static str)` | 「加一个特征」是 CAD 名词；框架只保留写入门真正需要的最小语义 |
-| D | `ocad-boot` 的项目层归谁？`config.rs` 怎么办？ | 通用容器进 nanobot，CAD 字段由产品扩展；**`config.rs` 删掉** | 容器是通用机制；`config.rs` 无生产调用者，抽它等于抽空壳 |
+| D | `harn-boot` 的项目层归谁？`config.rs` 怎么办？ | 通用容器进 nanobot，CAD 字段由产品扩展；**`config.rs` 删掉** | 容器是通用机制；`config.rs` 无生产调用者，抽它等于抽空壳 |
 | E | 写入门（checkpoint/验证/回滚）要不要提升为框架能力？ | **要** | 「agent 说要做 X，验证它真做了 X，否则回滚」是任何 design harness 的通用性质；现在只是被 CAD 类型绑住了 |
 | F | vendor：nanobot 自持还是依赖 workbench-rs？ | **自持 vendor，钉同一提交；rcad-pro patch 表保持单一源** | 单一 gpui-ce 才能保证零拷贝合成与类型互通；漂移时 escape hatch 是抽 `cad-rs/gpui-kit` |
 | G | 「插件自定义渲染」的形状？ | **第 3.5 步先做产品渲染器 + 共享槽**；插件渲染贡献留到第 4 步 | Rhia 脚本不能建 wgpu 管线；先给共享槽（Rust 插件/产品可用），脚本插件的渲染形状待第二个消费者出现再定 |
@@ -724,12 +724,12 @@ A/B/C/D 改变第 2、3 步的形状；E 影响第 3 步范围；F 影响第 1�
 
 | # | 风险 | 等级 | 缓解 |
 |---|---|---|---|
-| NR1 | **过度抽取**：只有 ocad 一个消费者时，配置组合、通用壳这类「看起来通用」的东西会退化成空壳 | 中 | 每一步以「是否有第二个真实消费者」为门槛；`config.rs` 直接删 |
+| NR1 | **过度抽取**：只有 harn 一个消费者时，配置组合、通用壳这类「看起来通用」的东西会退化成空壳 | 中 | 每一步以「是否有第二个真实消费者」为门槛；`config.rs` 直接删 |
 | NR2 | **仓库接线**：`[patch.crates-io]` 镜像、workspace `exclude`、CI submodule 递归 | 中 | 第 1 步就验证；workbench-rs 已踩过一遍，照抄 |
 | NR3 | **`ToolExecutor` 的泛化破坏对象安全** | 中 | 裁决点 A 已给出 type-erased 方案；第 2 步 `cargo check` 兜底 |
 | NR4 | **wasm 双形态纪律只写在文档里** | 中 | 第 3.3 节的 CI 检查；`nanobot-llm` 的 wasm 构建纳入 gate 脚本 |
 | NR5 | **事件 `Extension` 丢失静态类型** | 低 | 产品侧强类型 helper；日志自描述，回放仍可校验 |
-| NR6 | **ocad 回归**：拆分后 ocad 的测试基线漂移 | 中 | 第 2 步的验收含事件回放测试；ocad 的 e2e（`apps/ocad/tests/e2e/`）必须全绿 |
+| NR6 | **harn 回归**：拆分后 harn 的测试基线漂移 | 中 | 第 2 步的验收含事件回放测试；harn 的 e2e（`apps/harn/tests/e2e/`）必须全绿 |
 | NR7 | **两份 vendor 的 gpui-ce 漂移**（新增） | **高** | 单一 patch 源（裁决点 F）；把 wgpu 版本与 vendor 提交纳入 CI 检查；逃逸口是 `cad-rs/gpui-kit` |
 | NR8 | **壳层重复造轮子**（新增）：nanobot-ui 与 workbench-ui 都实现 dock/面板 | 中 | 只抽 harness 特有的部分（会话工作区）；停靠/面板直接用 `gpui-component`（两边同源），不自己实现 dock |
 | NR9 | **Rhai 脚本能力边界的误判**（新增） | 中 | 脚本只做声明式界面 + 薄命令；领域能力一律编译期模块。若脚本需求超出 UiNode 表达力，先扩 UiNode 而不是放代码进去 |
@@ -753,17 +753,17 @@ A/B/C/D 改变第 2、3 步的形状；E 影响第 3 步范围；F 影响第 1�
 
 | 内容 | 位置 |
 |---|---|
-| 插件内核 | `libs/ocad-cordis/src/{context,events,fiber,disposable}.rs` |
-| LLM 缝 | `libs/ocad-llm/src/{adapter,assembler,chunk,runtime,openai,scripted}.rs` |
-| 事件日志 | `libs/ocad-session/src/{event,session,persistence,projection,proposal}.rs` |
-| 工具瀑布 | `libs/ocad-tools/src/{registry,waterfall,approval,contract,error,builtin}.rs` |
-| 工具 CAD 核 | `libs/ocad-tools/src/sketch_ai/`（22 文件） |
-| 循环与 plan | `libs/ocad-agent/src/{agent,inbox,plan,cancellation}.rs` |
-| 装配点（现居产品） | `apps/ocad/src/agent_host.rs::assemble()` |
-| 产品壳 | `libs/ocad-shell/src/{shell,session,conversation,workspace}.rs` |
-| 产品视口 | `libs/ocad-viewport/src/lib.rs`（552 行；CAD 场景类型来自 `rcad-render`） |
-| 项目层 | `libs/ocad-boot/src/{project,manifest,canonical,config}.rs` |
-| 写入门 | `libs/ocad-verify/src/{check,enforce,contract,registry}.rs` |
+| 插件内核 | `libs/harn-cordis/src/{context,events,fiber,disposable}.rs` |
+| LLM 缝 | `libs/harn-llm/src/{adapter,assembler,chunk,runtime,openai,scripted}.rs` |
+| 事件日志 | `libs/harn-session/src/{event,session,persistence,projection,proposal}.rs` |
+| 工具瀑布 | `libs/harn-tools/src/{registry,waterfall,approval,contract,error,builtin}.rs` |
+| 工具 CAD 核 | `libs/harn-tools/src/sketch_ai/`（22 文件） |
+| 循环与 plan | `libs/harn-agent/src/{agent,inbox,plan,cancellation}.rs` |
+| 装配点（现居产品） | `apps/harn/src/agent_host.rs::assemble()` |
+| 产品壳 | `libs/harn-shell/src/{shell,session,conversation,workspace}.rs` |
+| 产品视口 | `libs/harn-viewport/src/lib.rs`（552 行；CAD 场景类型来自 `rcad-render`） |
+| 项目层 | `libs/harn-boot/src/{project,manifest,canonical,config}.rs` |
+| 写入门 | `libs/harn-verify/src/{check,enforce,contract,registry}.rs` |
 | **参照：GPU 槽** | `workbench-rs/crates/workbench-ui/src/gpu_view/{mod,gpu,scene,mesh,camera}.rs`（`shared_gpu`） |
 | **参照：脚本插件宿主** | `workbench-rs/crates/workbench-rhai/src/host.rs` + `.vendor/gpui-rhai/` |
 | **参照：脚本界面挂载** | `workbench-rs/crates/workbench-ui/src/dock_panel.rs`（`SharedScripts::mount`） |

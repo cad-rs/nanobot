@@ -16,7 +16,7 @@
 //! run with. The subset of JSON Schema it enforces is documented on the module
 //! — a product that needs a keyword outside it still validates in its executor.
 //!
-//! Provenance: extracted from the ocad design harness (see
+//! Provenance: extracted from the harn design harness (see
 //! `docs/nanobot-architecture.md` in rcad-pro). The CAD tool bodies and the
 //! tool-name -> contract map moved back to the product.
 

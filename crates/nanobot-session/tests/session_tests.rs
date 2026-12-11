@@ -1,4 +1,4 @@
-//! Integration tests for ocad-session: Session append, derive_messages, persistence.
+//! Integration tests for harn-session: Session append, derive_messages, persistence.
 
 use nanobot_session::{ProjectedMessage, Session, SessionEvent, TurnEndReason};
 
@@ -121,7 +121,7 @@ fn truncate_past_the_end_is_a_noop() {
 
 #[test]
 fn persist_to_writes_the_log_as_it_grows() {
-    let path = std::env::temp_dir().join("ocad_persist_to_test.jsonl");
+    let path = std::env::temp_dir().join("harn_persist_to_test.jsonl");
     std::fs::remove_file(&path).ok();
 
     let session = Session::new("persist_to");
@@ -152,7 +152,7 @@ fn persist_to_writes_the_log_as_it_grows() {
 fn a_rewind_reaches_the_file_on_the_next_append() {
     // The plan-reject path: rewind the log, then append the rejection. The
     // file must not keep the rolled-back work.
-    let path = std::env::temp_dir().join("ocad_persist_rewind_test.jsonl");
+    let path = std::env::temp_dir().join("harn_persist_rewind_test.jsonl");
     std::fs::remove_file(&path).ok();
 
     let session = Session::new("rewind");
@@ -194,7 +194,7 @@ fn a_rewind_reaches_the_file_on_the_next_append() {
 fn audit_to_records_every_tool_call_with_its_outcome() {
     // The audit trail is the record of what was attempted: a call that failed
     // (or was refused) must be in it even though the document never moved.
-    let path = std::env::temp_dir().join("ocad_audit_test.jsonl");
+    let path = std::env::temp_dir().join("harn_audit_test.jsonl");
     std::fs::remove_file(&path).ok();
 
     let session = Session::new("audit");

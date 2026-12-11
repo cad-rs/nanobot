@@ -6,7 +6,7 @@
 //! - `Fiber` — reversible effect tracker with state machine
 //! - `Disposable` — the handle returned by every registration call
 //!
-//! Provenance: this kernel was extracted from the ocad design harness
+//! Provenance: this kernel was extracted from the harn design harness
 //! (see `docs/nanobot-architecture.md` in rcad-pro for the framework/product
 //! split and the migration path). The kernel crates are *self-held*: loop,
 //! event log, plan, approval, anchoring and the tool waterfall are product

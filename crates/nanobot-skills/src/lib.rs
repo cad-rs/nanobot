@@ -16,7 +16,7 @@
 //! own manifests and enables them through [`SkillRunner::enable`]. This crate
 //! owns the mechanism, not the skills.
 //!
-//! Provenance: extracted from the ocad design harness (see
+//! Provenance: extracted from the harn design harness (see
 //! `docs/nanobot-architecture.md` in rcad-pro).
 //!
 //! No tokio runtime entry; the async runtime is provided by the host.

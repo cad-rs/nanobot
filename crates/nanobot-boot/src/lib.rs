@@ -26,12 +26,12 @@
 //!   [`Harness::check_entitlement`] the gated-capability question whose
 //!   denials land on the session log as auditable `CheckResult`s.
 //!
-//! Provenance: the assembly was lifted from the ocad design harness
-//! (`apps/ocad/src/agent_host.rs::assemble`), the container from the ocad
+//! Provenance: the assembly was lifted from the harn design harness
+//! (`apps/harn/src/agent_host.rs::assemble`), the container from the harn
 //! project layer. See `docs/design.md` in the nanobot repository.
 //!
 //! Discipline: this crate stays GUI-free — no `gpui*`, no `wgpu`, no rcad /
-//! ocad dependencies — so CLI, tests, and MCP servers can consume the kernel.
+//! harn dependencies — so CLI, tests, and MCP servers can consume the kernel.
 
 pub mod account;
 pub mod canonical;

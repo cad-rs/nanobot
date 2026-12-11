@@ -19,7 +19,7 @@
 //! by the host (desktop gpui / web `wasm_bindgen_futures::spawn_local`).
 //! Only `futures-core` (the `Stream` trait) is used directly.
 //!
-//! Provenance: extracted from the ocad design harness (see
+//! Provenance: extracted from the harn design harness (see
 //! `docs/nanobot-architecture.md` in rcad-pro).
 
 pub mod adapter;

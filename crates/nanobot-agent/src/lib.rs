@@ -1,4 +1,4 @@
-//! ocad-agent: agent handle and turn/step driver (design-harness 10.5).
+//! harn-agent: agent handle and turn/step driver (design-harness 10.5).
 //!
 //! This crate owns the agent loop driver:
 //! - `Agent` handle — `followup` / `steer` / `inject` / `cancel` / `run`

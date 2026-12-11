@@ -420,7 +420,7 @@ enum PlanVerdict {
 /// harness product installs its own standing instructions with
 /// [`Agent::set_persona`], because the domain identity belongs to the product.
 const PERSONA: &str = "\
-You are ocad, a CAD design agent working on one open part document.
+You are harn, a CAD design agent working on one open part document.
 You change the document only by calling the provided tools; you never emit
 geometry yourself. Inspect before you write: the inspection tools tell you
 what the document currently is. A tool that fails returns an error describing

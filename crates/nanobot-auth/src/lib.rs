@@ -13,7 +13,7 @@
 //!   the harness verifies at load with only a public key, for the air-gapped
 //!   lab and the perpetual desktop sale.
 //! - [`supabase`] — the rcad.app web session shared by the site's apps
-//!   (`ocad` web, `creator` web, the console): a provider that reads the
+//!   (`harn` web, `creator` web, the console): a provider that reads the
 //!   console's Supabase session from local storage.
 
 pub mod error;

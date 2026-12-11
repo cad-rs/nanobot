@@ -4,10 +4,10 @@
 //! 1. **pre-execute**: check tool is registered + validate parameters against
 //!    JSON Schema + check approval requirement -> `Allow` / `Deny`
 //! 2. **execute**: call the tool body (async closure provided by the caller,
-//!    typically wrapping an `ocad-engine` dispatch)
+//!    typically wrapping an `harn-engine` dispatch)
 //! 3. **post-execute**: lightweight verification hook -> `Accept` / `Replace` / `Block`
 //!
-//! The pipeline owns the dispatch plane (harness kernel side); `ocad-engine`
+//! The pipeline owns the dispatch plane (harness kernel side); `harn-engine`
 //! owns execution and transport (AgentSession direct / Worker bridge).
 
 use crate::approval::ApprovalPolicy;
@@ -121,8 +121,8 @@ impl ToolPipeline {
     /// Execute waterfall: call the tool body.
     ///
     /// The `body` closure is provided by the caller (typically wrapping an
-    /// `ocad-engine` dispatch). This keeps `ocad-tools` independent of
-    /// `ocad-engine`.
+    /// `harn-engine` dispatch). This keeps `harn-tools` independent of
+    /// `harn-engine`.
     pub async fn execute<F, Fut>(
         &self,
         name: &str,

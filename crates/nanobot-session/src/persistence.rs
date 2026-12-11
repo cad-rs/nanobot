@@ -1,6 +1,6 @@
 //! JSONL persistence for the event log (design-harness 10.5).
 //!
-//! Layout: `.ocad/conversations/<session-id>/events.jsonl`
+//! Layout: `.harn/conversations/<session-id>/events.jsonl`
 //! MVP uses full-snapshot writes (simple, validatable, diffable).
 //!
 //! On wasm32-unknown-unknown, `std::fs` compiles but every operation returns
@@ -34,14 +34,14 @@ pub fn save(path: &Path, entries: &[LogEntry]) -> std::io::Result<()> {
     product_kit::atomic_write(path, &bytes)
 }
 
-/// Map a `.ocad/...` path to the OPFS-safe form (`_ocad/...`).
+/// Map a `.harn/...` path to the OPFS-safe form (`_harn/...`).
 ///
 /// OPFS rejects dot-prefixed directory names, so the state directory is
-/// `_ocad` rather than `.ocad` (same convention as `ocad-engine`).
+/// `_harn` rather than `.harn` (same convention as `harn-engine`).
 #[cfg(target_arch = "wasm32")]
 fn opfs_path(path: &Path) -> String {
     let s = path.to_string_lossy();
-    s.replace(".ocad", "_ocad")
+    s.replace(".harn", "_harn")
 }
 
 /// Save the event log to OPFS as a JSONL file (full snapshot).

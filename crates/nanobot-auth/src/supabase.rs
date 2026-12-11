@@ -1,7 +1,7 @@
 //! The shared Supabase account provider: the one account system every
 //! deployed product signs in with.
 //!
-//! `ocad` web reads the session `web-console` wrote (same origin); `ocad`
+//! `harn` web reads the session `web-console` wrote (same origin); `harn`
 //! desktop runs Supabase's authorization-code + PKCE flow against a loopback
 //! redirect. Both come from [`product_kit::supabase::SupabaseAccount`], which
 //! this provider only maps onto the framework's [`AccountProvider`] seam.

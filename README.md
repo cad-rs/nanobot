@@ -9,7 +9,7 @@ render slot. A harness product supplies the domain engine, its tool set, its
 project container and its skills — and gets a runnable harness.
 
 > Design and migration path: `docs/design.md` in this repository (migrated
-> from rcad-pro's `docs/nanobot-architecture.md`). Extracted from the ocad
+> from rcad-pro's `docs/nanobot-architecture.md`). Extracted from the harn
 > design harness; rcad-pro consumes this repository as a git submodule.
 
 ## Status
@@ -18,8 +18,8 @@ Extraction is incremental. See the migration path in the design doc:
 
 | crate | state |
 |---|---|
-| `nanobot-cordis` | **landed** — plugin kernel (moved from `ocad-cordis`, zero deps) |
-| `nanobot-llm` | **landed** — LLM adapter seam (moved from `ocad-llm`) |
+| `nanobot-cordis` | **landed** — plugin kernel (moved from `harn-cordis`, zero deps) |
+| `nanobot-llm` | **landed** — LLM adapter seam (moved from `harn-llm`) |
 | `nanobot-session` | **landed** — event log + seq + projection + JSONL + fork; base vocabulary + `Extension` for product events; `hydrate()` for build-time log recovery; atomic snapshot writes (`atomic::write`) |
 | `nanobot-tools` | **landed** — ToolRegistry + three waterfalls + ApprovalPolicy + generalized ToolContract |
 | `nanobot-agent` | **landed** — turn/step loop, plan state machine, PlanVerifier seam |
@@ -49,7 +49,7 @@ presentation, input routing, the `ViewportSlot` contract) is the shared
 `gpui-gpu-view` crate in the sibling `product-kit` checkout, consumed through
 a path dependency — the same slot the workbench framework uses.
 
-The kernel crates are **GUI-free**: no `gpui`, no `wgpu`, no `rcad-*`, no `ocad-*`.
+The kernel crates are **GUI-free**: no `gpui`, no `wgpu`, no `rcad-*`, no `harn-*`.
 That is enforced by `tools/nanobot-vendor-check.py` in rcad-pro (design §3.2),
 and it is what lets the kernel serve a CLI, a test, or an MCP server without
 dragging a UI along. The shell layer (`nanobot-rhai` / `nanobot-ui`, plus the

@@ -4,7 +4,7 @@
 //! projected from it via `derive_messages()` — never stored separately.
 //! "Model-visible means logged."
 //!
-//! Persistence: JSONL at `.ocad/conversations/<session-id>/events.jsonl`.
+//! Persistence: JSONL at `.harn/conversations/<session-id>/events.jsonl`.
 //! MVP uses full-snapshot writes (simple, validatable, diffable).
 
 use crate::event::SessionEvent;
