@@ -62,6 +62,10 @@ bytes = "1"
 # this is schannel, on Linux OpenSSL, on macOS SecureTransport.
 reqwest = { version = "0.12", default-features = false, features = ["stream", "json", "default-tls"] }
 eventsource-stream = { version = "0.2", default-features = false }
+# The provider wire layer behind nanobot-llm's LlmAdapter seam (OpenAI-compatible
+# chat completions, Anthropic Messages, ...). Native + wasm, pinned exactly:
+# rig-core is pre-1.0 and every release reshapes public types.
+rig-core = { version = "=0.47.2", default-features = false, features = ["reqwest", "rustls"] }
 wasm-bindgen-futures = "0.4"
 
 # Shell layer: gpui frontend on gpui-fast (longbridge/gpui-fast, a performance

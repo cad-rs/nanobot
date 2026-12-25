@@ -2,16 +2,17 @@
 //!
 //! This crate owns the streaming vocabulary (`StreamChunk`, `BlockAssembler`),
 //! the `LlmAdapter` trait, and the built-in adapter implementations
-//! (OpenAI-compatible, Scripted). The agent loop and session layer depend
+//! (rig-backed providers, Scripted). The agent loop and session layer depend
 //! only on the `LlmAdapter` trait and `LlmRuntime` — never on concrete
-//! provider types.
+//! provider types or on the provider library.
 //!
-//! ## Dual-form same-source
+//! ## Provider layer
 //!
-//! The provider base uses `reqwest` (default-features=false, stream) +
-//! `eventsource-stream` (default-features=false) + `futures-core`.
-//! The same code compiles for native (hyper) and wasm (browser fetch via
-//! `wasm-streams`) — no platform-conditional compilation.
+//! The wire details (SSE framing, tool-call deltas, usage chunks, finish
+//! reasons, provider dialects) come from `rig-core`; [`RigAdapter`] maps its
+//! request/stream types onto the harness vocabulary. `rig-core`'s reqwest
+//! transport compiles for native and wasm alike, so the provider feature
+//! keeps the dual-form build.
 //!
 //! ## Tokio discipline
 //!
@@ -29,7 +30,7 @@ pub mod chunk;
 pub mod cost;
 pub mod error;
 #[cfg(feature = "providers")]
-pub mod openai;
+pub mod rig;
 pub mod retry;
 pub mod runtime;
 pub mod scripted;
@@ -43,7 +44,11 @@ pub use chunk::{StopReason, StreamChunk, ToolCallDelta};
 pub use cost::{BudgetDecision, ModelAccount, Pricing, UsageAccount};
 pub use error::LlmError;
 #[cfg(feature = "providers")]
-pub use openai::OpenAiCompatibleAdapter;
+pub use rig::RigAdapter;
+/// The pre-rig name of the OpenAI-compatible adapter; the provider layer is
+/// now `rig-core`-backed, so this names the same type as [`RigAdapter`].
+#[cfg(feature = "providers")]
+pub type OpenAiCompatibleAdapter = RigAdapter;
 pub use retry::{RetryOn, RetryPolicy};
 pub use runtime::LlmRuntime;
 pub use scripted::{ScriptedAdapter, ScriptedResponse};

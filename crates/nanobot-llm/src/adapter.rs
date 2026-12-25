@@ -155,20 +155,31 @@ pub struct Usage {
 ///
 /// On native it is `Send` (the adapter is shared across threads). On
 /// wasm the adapter runs in a single-threaded Worker, so the stream
-/// does not need `Send` — and reqwest-on-wasm cannot guarantee it.
+/// does not need `Send` — and the rig transport cannot guarantee it.
 #[cfg(not(target_family = "wasm"))]
 pub type AdapterStream<'a> = Pin<Box<dyn Stream<Item = Result<StreamChunk, LlmError>> + Send + 'a>>;
 
-/// wasm: no `Send` bound (single-threaded Worker, reqwest-on-wasm stream
+/// wasm: no `Send` bound (single-threaded Worker, the rig transport stream
 /// is not `Send`).
 #[cfg(target_family = "wasm")]
 pub type AdapterStream<'a> = Pin<Box<dyn Stream<Item = Result<StreamChunk, LlmError>> + 'a>>;
 
 /// The provider-agnostic streaming adapter trait.
 ///
-/// Implementations must be `Send + Sync` so they can be shared across
-/// threads on desktop and used within a single-threaded wasm Worker.
+/// Implementations are `Send + Sync` on native targets so they can be shared
+/// across threads. On wasm the browser runs a single-threaded Worker and the
+/// provider transport is not `Send`, so the bound is relaxed — the same split
+/// as [`AdapterStream`].
+#[cfg(not(target_family = "wasm"))]
 pub trait LlmAdapter: Send + Sync {
+    /// Stream a completion request, yielding chunks as they arrive.
+    fn stream<'a>(&'a self, request: LlmRequest) -> AdapterStream<'a>;
+}
+
+/// The provider-agnostic streaming adapter trait (wasm: single-threaded, no
+/// `Send + Sync` bound).
+#[cfg(target_family = "wasm")]
+pub trait LlmAdapter {
     /// Stream a completion request, yielding chunks as they arrive.
     fn stream<'a>(&'a self, request: LlmRequest) -> AdapterStream<'a>;
 }

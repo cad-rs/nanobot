@@ -29,7 +29,8 @@ pub const MODELS_KEY: &str = "llm.models";
 pub const DEFAULT_MODEL_KEY: &str = "llm.default_model";
 /// The file next to the settings file that holds the keys typed in the UI.
 pub const CREDENTIALS_FILE: &str = "credentials.json";
-/// The one wire protocol built in today.
+/// The default wire protocol (OpenAI-compatible chat completions).
+/// [`nanobot_llm::RigAdapter`] also builds `anthropic` profiles.
 pub const OPENAI_COMPATIBLE: &str = "openai-compatible";
 
 fn openai_compatible() -> String {
@@ -245,21 +246,29 @@ pub fn register_profiles(
     profiles: &ModelProfiles,
     settings: &Settings,
 ) -> usize {
+    #[cfg(feature = "nanobot-llm-providers")]
     let mut registered = 0;
+    #[cfg(not(feature = "nanobot-llm-providers"))]
+    let registered = 0;
     for profile in &profiles.profiles {
-        if profile.kind != OPENAI_COMPATIBLE || !profile.is_complete() {
+        if !profile.is_complete() {
             continue;
         }
         #[cfg(feature = "nanobot-llm-providers")]
         {
-            let adapter = nanobot_llm::OpenAiCompatibleAdapter::new(
+            let Some(adapter) = nanobot_llm::RigAdapter::for_kind(
+                &profile.kind,
                 profile.base_url(),
                 api_key(settings, profile).unwrap_or_default(),
-            );
+            ) else {
+                continue;
+            };
             llm.register(profile.adapter_key(), std::sync::Arc::new(adapter));
             llm.register_model(&profile.id, profile.adapter_key(), &profile.model);
             registered += 1;
         }
+        #[cfg(not(feature = "nanobot-llm-providers"))]
+        let _ = profile;
     }
     #[cfg(not(feature = "nanobot-llm-providers"))]
     let _ = (llm, settings);

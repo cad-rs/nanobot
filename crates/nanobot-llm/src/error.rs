@@ -31,13 +31,6 @@ pub enum LlmError {
     UnknownModel(String),
 }
 
-#[cfg(feature = "providers")]
-impl From<reqwest::Error> for LlmError {
-    fn from(e: reqwest::Error) -> Self {
-        LlmError::Http(e.to_string())
-    }
-}
-
 impl From<serde_json::Error> for LlmError {
     fn from(e: serde_json::Error) -> Self {
         LlmError::Json(e.to_string())

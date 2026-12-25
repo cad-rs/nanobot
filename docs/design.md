@@ -87,8 +87,9 @@ nanobot 是三层，层间依赖单向（内核不知道壳的存在）：
 **自持**（换掉 = 换产品）：turn/step 循环与 plan 状态机、事件日志与 seq、
 审批/决策、工具注册表与三道瀑布、prompt 分节装配、local-first 持久化。
 
-**借用且必须可替换**：provider 适配底座（`reqwest` native+wasm 同源 +
-`eventsource-stream`）、MCP client（`rmcp`，仅桌面）、对话流渲染
+**借用且必须可替换**：provider 适配底座（`rig-core`，native+wasm 同源；协议细节、
+SSE 帧、工具调用增量、usage 与 finish reason 都由它维护，入口仍是 `LlmAdapter` 缝，
+适配器是 `nanobot_llm::RigAdapter`）、MCP client（`rmcp`，仅桌面）、对话流渲染
 （`pulldown-cmark`）、token 计数（`tiktoken-rs`）。
 
 **不借**：任何自带 session / loop / 消息词汇表的框架。
@@ -101,7 +102,8 @@ tokio 的 `rt-multi-thread` 或运行时入口——tokio 在 wasm32-unknown-unk
 ### 1.4 nanobot 不是什么
 
 - **不是现成 agent 框架**（不是 `rig-core` / `aisdk` 一类）。它**自己持有** loop、
-  事件日志与 seq、plan、审批、工具注册表——理由见
+  事件日志与 seq、plan、审批、工具注册表——`rig-core` 只作 provider 适配底座
+  （见 §1.3），不进入 loop/session/消息词汇——理由见
   `docs/agent-native-layering-principles.md` 与 `design-harness-architecture.md` §10.5：
   换掉这些就是换产品。
 - **不是**「代码插件框架」。插件 = 编译期 Rust 函数 + 声明式包解释执行，

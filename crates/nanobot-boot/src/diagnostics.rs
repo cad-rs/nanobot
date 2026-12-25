@@ -272,7 +272,7 @@ mod native {
         static WRITTEN: AtomicU32 = AtomicU32::new(0);
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            let panic = panic_message(&info);
+            let panic = panic_message(info);
             let written = WRITTEN.fetch_add(1, Ordering::Relaxed);
             if written < MAX_REPORTS_PER_SESSION {
                 let time = utc(now_secs());
