@@ -2,7 +2,7 @@
 
 use futures_util::StreamExt;
 use nanobot_llm::{
-    BlockAssembler, LlmAdapter, LlmError, LlmRequest, LlmRuntime, Message, OpenAiCompatibleAdapter,
+    BlockAssembler, LlmAdapter, LlmError, LlmRequest, LlmRuntime, Message, RigAdapter,
     RetryPolicy, Role, StreamChunk, ToolCallDelta,
 };
 
@@ -18,8 +18,15 @@ fn serve_once(status_line: &str, body: &'static str) -> (String, std::thread::Jo
         };
         let mut buf = [0_u8; 4096];
         let _ = stream.read(&mut buf);
+        // A 200 is an SSE stream: rig checks the content type before
+        // framing it (an error status is a JSON body).
+        let content_type = if status_line.contains(" 200 ") {
+            "text/event-stream"
+        } else {
+            "application/json"
+        };
         let response = format!(
-            "{status_line}\r\nContent-Type: application/json\r\nConnection: close\r\n\
+            "{status_line}\r\nContent-Type: {content_type}\r\nConnection: close\r\n\
              Content-Length: {}\r\n\r\n{body}",
             body.len()
         );
@@ -53,13 +60,13 @@ fn serve_failures_then_success(
                     idle = 0;
                     let mut buf = [0_u8; 4096];
                     let _ = stream.read(&mut buf);
-                    let (line, body) = if served < failures {
-                        (status_line.as_str(), "{}")
+                    let (line, body, content_type) = if served < failures {
+                        (status_line.as_str(), "{}", "application/json")
                     } else {
-                        ("HTTP/1.1 200 OK", success_body)
+                        ("HTTP/1.1 200 OK", success_body, "text/event-stream")
                     };
                     let response = format!(
-                        "{line}\r\nContent-Type: application/json\r\nConnection: close\r\n\
+                        "{line}\r\nContent-Type: {content_type}\r\nConnection: close\r\n\
                          Content-Length: {}\r\n\r\n{body}",
                         body.len()
                     );
@@ -100,7 +107,7 @@ fn a_transient_failure_is_retried_and_then_succeeds() {
         "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\
          \"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
     );
-    let adapter = OpenAiCompatibleAdapter::new(base_url, "key")
+    let adapter = RigAdapter::new(base_url, "key")
         .with_retry(RetryPolicy::transient(3))
         .with_sleep(std::sync::Arc::new(|_| {}));
     let mut stream = adapter.stream(request());
@@ -127,7 +134,7 @@ fn a_transient_failure_is_retried_and_then_succeeds() {
 fn a_4xx_is_the_providers_answer_and_is_not_retried() {
     let (base_url, server) =
         serve_failures_then_success(3, "HTTP/1.1 404 Not Found", r#"{"error":{}}"#);
-    let adapter = OpenAiCompatibleAdapter::new(base_url, "key")
+    let adapter = RigAdapter::new(base_url, "key")
         .with_retry(RetryPolicy::transient(3))
         .with_sleep(std::sync::Arc::new(|_| {}));
     let mut stream = adapter.stream(request());
@@ -147,7 +154,7 @@ fn the_retry_budget_bounds_the_attempts() {
     // Every request fails, so the chain stops at the budget.
     let (base_url, server) =
         serve_failures_then_success(99, "HTTP/1.1 500 Internal Server Error", "{}");
-    let adapter = OpenAiCompatibleAdapter::new(base_url, "key")
+    let adapter = RigAdapter::new(base_url, "key")
         .with_retry(RetryPolicy::transient(2))
         .with_sleep(std::sync::Arc::new(|_| {}));
     let mut stream = adapter.stream(request());
@@ -180,7 +187,7 @@ fn a_non_2xx_status_is_an_http_error_not_an_empty_turn() {
         "HTTP/1.1 404 Not Found",
         r#"{"error":{"message":"no such model"}}"#,
     );
-    let adapter = OpenAiCompatibleAdapter::new(base_url, "key");
+    let adapter = RigAdapter::new(base_url, "key");
     let mut stream = adapter.stream(LlmRequest {
         model: "m".into(),
         messages: vec![Message::new(Role::User, "hi")],
@@ -213,10 +220,10 @@ fn a_non_2xx_status_is_an_http_error_not_an_empty_turn() {
 fn a_success_status_is_still_streamed() {
     // The guard must not reject a real 200: a minimal SSE stream still flows.
     let (base_url, server) = serve_once("HTTP/1.1 200 OK", "data: [DONE]\n\n");
-    let adapter = OpenAiCompatibleAdapter::new(base_url, "key");
+    let adapter = RigAdapter::new(base_url, "key");
     let mut stream = adapter.stream(LlmRequest {
         model: "m".into(),
-        messages: vec![],
+        messages: vec![Message::new(Role::User, "hi")],
         tools: vec![],
         temperature: None,
         max_tokens: None,
@@ -329,4 +336,60 @@ fn block_assembler_reassembles_tool_calls() {
     assert_eq!(block.tool_calls[0].id, "call_1");
     assert_eq!(block.tool_calls[0].name, "create_box");
     assert_eq!(block.tool_calls[0].arguments, "{\"size\":10}");
+}
+
+#[test]
+fn a_streamed_tool_call_reassembles_with_usage_and_stop_reason() {
+    // A real OpenAI-compatible SSE exchange: a tool call streamed in two
+    // argument fragments, then the finish reason and the usage-only chunk.
+    let body = "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"measure\",\"arguments\":\"{\\\"a\\\":\"}}]},\"finish_reason\":null}]}\n\n\
+data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1}\"}}]},\"finish_reason\":null}]}\n\n\
+data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n\
+data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\",\"choices\":[],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":5,\"total_tokens\":16}}\n\n\
+data: [DONE]\n\n";
+    let (base_url, server) = serve_once("HTTP/1.1 200 OK", body);
+    let adapter = RigAdapter::new(base_url, "key");
+    let mut stream = adapter.stream(LlmRequest {
+        model: "m".into(),
+        messages: vec![Message::new(Role::User, "measure it")],
+        tools: vec![nanobot_llm::ToolDefinition {
+            name: "measure".into(),
+            description: "measure the part".into(),
+            parameters_schema: serde_json::json!({
+                "type": "object",
+                "properties": {"a": {"type": "number"}}
+            }),
+        }],
+        temperature: None,
+        max_tokens: None,
+    });
+
+    let mut assembler = BlockAssembler::new();
+    let mut errors = Vec::new();
+    block_on(async {
+        while let Some(chunk) = stream.next().await {
+            match chunk {
+                Ok(chunk) => assembler.push(chunk),
+                Err(error) => errors.push(error),
+            }
+        }
+    });
+    server.join().unwrap();
+
+    assert!(errors.is_empty(), "the SSE stream decoded cleanly: {errors:?}");
+    let block = assembler.finish().expect("one response block");
+    assert_eq!(block.text, "");
+    assert_eq!(block.tool_calls.len(), 1);
+    assert_eq!(block.tool_calls[0].id, "call_1");
+    assert_eq!(block.tool_calls[0].name, "measure");
+    assert_eq!(block.tool_calls[0].arguments, "{\"a\":1}");
+    assert_eq!(
+        block.usage,
+        Some(nanobot_llm::Usage {
+            prompt_tokens: 11,
+            completion_tokens: 5,
+            total_tokens: 16,
+        })
+    );
+    assert_eq!(block.stop_reason, Some(nanobot_llm::StopReason::ToolUse));
 }

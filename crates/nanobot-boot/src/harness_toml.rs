@@ -59,7 +59,8 @@ impl ApprovalMode {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProviderConfig {
-    /// Only `openai-compatible` is built in today.
+    /// Built-in kinds: `openai-compatible` and `anthropic`; any other
+    /// kind falls back to the scripted default (see `nanobot_llm::RigAdapter`).
     pub kind: String,
     pub endpoint: String,
     #[serde(default)]

@@ -29,7 +29,7 @@ use nanobot_agent::{Agent, PlanVerifier, ReplayOutcome, ToolExecutor};
 use nanobot_cordis::Context;
 use nanobot_llm::{LlmAdapter, LlmRuntime, ScriptedAdapter};
 #[cfg(feature = "nanobot-llm-providers")]
-use nanobot_llm::OpenAiCompatibleAdapter;
+use nanobot_llm::RigAdapter;
 #[cfg(not(target_family = "wasm"))]
 use nanobot_session::persistence;
 use nanobot_session::{DanglingCall, Session, SessionEvent, dangling_tool_calls};
@@ -655,27 +655,29 @@ impl HarnessBuilder {
         if adapters.is_empty() {
             if let Some(provider) = &profile.provider {
                 #[cfg(feature = "nanobot-llm-providers")]
-                if provider.kind == "openai-compatible" {
-                    let adapter = OpenAiCompatibleAdapter::new(
-                        provider.endpoint.clone(),
-                        provider.api_key.clone().unwrap_or_default(),
-                    );
-                    llm.register("default", Arc::new(adapter));
-                    notes.push("provider from harness.toml [provider] (openai-compatible)".to_string());
-                } else {
-                    notes.push(format!(
+                match RigAdapter::for_kind(
+                    &provider.kind,
+                    provider.endpoint.clone(),
+                    provider.api_key.clone().unwrap_or_default(),
+                ) {
+                    Some(adapter) => {
+                        llm.register("default", Arc::new(adapter));
+                        notes.push(format!(
+                            "provider from harness.toml [provider] ({})",
+                            provider.kind
+                        ));
+                    }
+                    None => notes.push(format!(
                         "harness.toml provider kind `{}` is not built in; using the scripted default",
                         provider.kind
-                    ));
+                    )),
                 }
                 #[cfg(not(feature = "nanobot-llm-providers"))]
-                if provider.kind == "openai-compatible" {
-                    notes.push(
-                        "harness.toml asks for an openai-compatible provider, but this build has \
-                         no HTTP provider (no `providers` feature); using the scripted default"
-                            .to_string(),
-                    );
-                }
+                notes.push(format!(
+                    "harness.toml asks for a `{}` provider, but this build has no HTTP provider \
+                     (no `providers` feature); using the scripted default",
+                    provider.kind
+                ));
             }
             if llm.providers().next().is_none() {
                 // The headless default: a fixed text response, suitable for

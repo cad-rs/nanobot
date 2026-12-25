@@ -19,7 +19,7 @@ Extraction is incremental. See the migration path in the design doc:
 | crate | state |
 |---|---|
 | `nanobot-cordis` | **landed** — plugin kernel (moved from `harn-cordis`, zero deps) |
-| `nanobot-llm` | **landed** — LLM adapter seam (moved from `harn-llm`) |
+| `nanobot-llm` | **landed** — LLM adapter seam (moved from `harn-llm`); provider wires are `rig-core`-backed behind `LlmAdapter` |
 | `nanobot-session` | **landed** — event log + seq + projection + JSONL + fork; base vocabulary + `Extension` for product events; `hydrate()` for build-time log recovery; atomic snapshot writes (`atomic::write`) |
 | `nanobot-tools` | **landed** — ToolRegistry + three waterfalls + ApprovalPolicy + generalized ToolContract |
 | `nanobot-agent` | **landed** — turn/step loop, plan state machine, PlanVerifier seam |
