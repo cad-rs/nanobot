@@ -393,3 +393,109 @@ data: [DONE]\n\n";
     );
     assert_eq!(block.stop_reason, Some(nanobot_llm::StopReason::ToolUse));
 }
+
+/// Serve one request, capturing its full body, then answer a minimal SSE reply.
+fn serve_capture() -> (String, std::thread::JoinHandle<Vec<u8>>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut buf = [0_u8; 4096];
+        let mut header_end = None;
+        let mut content_length = 0usize;
+        loop {
+            let n = stream.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            request.extend_from_slice(&buf[..n]);
+            if header_end.is_none() {
+                if let Some(pos) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                    header_end = Some(pos + 4);
+                    let headers = String::from_utf8_lossy(&request[..pos]);
+                    for line in headers.lines() {
+                        if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                            content_length = rest.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+            }
+            if let Some(end) = header_end {
+                if request.len() >= end + content_length {
+                    break;
+                }
+            }
+        }
+        let body = request.split_off(header_end.unwrap_or(0)).to_vec();
+        let sse = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\
+                   \"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\
+             Content-Length: {}\r\n\r\n{sse}",
+            sse.len()
+        );
+        let _ = stream.write_all(response.as_bytes());
+        body
+    });
+    (format!("http://{addr}/v1/"), handle)
+}
+
+#[test]
+fn dotted_tool_names_and_reasoning_reach_the_provider_wire() {
+    use nanobot_llm::{ReasoningBlock, ToolDefinition};
+    use rig_core::message::{AssistantContent, Reasoning as RigReasoning};
+
+    let decoded = AssistantContent::Reasoning(RigReasoning::new("think it through"))
+        .with_native(serde_json::json!({"reasoning_content": "think it through"}));
+    let AssistantContent::Reasoning(decoded) = decoded else {
+        unreachable!()
+    };
+    let block = ReasoningBlock {
+        text: "think it through".into(),
+        redacted: false,
+        native: decoded.native.as_ref().map(|n| serde_json::to_value(n).unwrap()),
+    };
+    let (base_url, server) = serve_capture();
+    // rig detects DeepSeek's reasoning field from the configured base URL; a
+    // gateway URL that still names deepseek.com behaves like the real one.
+    let base_url = base_url.replacen("http://", "http://deepseek.com@", 1);
+    let adapter = RigAdapter::new(base_url, "key");
+    let mut stream = adapter.stream(LlmRequest {
+        model: "deepseek-flash".into(),
+        messages: vec![
+            Message::user("hi"),
+            Message::tool_call("call_1", "document.verify", "{}")
+                .with_reasoning(vec![block]),
+            Message::tool_result("call_1", "{}"),
+        ],
+        tools: vec![ToolDefinition {
+            name: "document.verify".into(),
+            description: "verify".into(),
+            parameters_schema: serde_json::json!({"type": "object"}),
+        }],
+        temperature: None,
+        max_tokens: None,
+    });
+    block_on(async {
+        while let Some(_chunk) = stream.next().await {}
+    });
+    let body: serde_json::Value = serde_json::from_slice(&server.join().unwrap()).expect("json body");
+    assert_eq!(body["tools"][0]["function"]["name"], "document_verify");
+    let assistant = body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "assistant" && m.get("tool_calls").is_some())
+        .expect("assistant tool-call message");
+    assert_eq!(
+        assistant["reasoning_content"], "think it through",
+        "messages: {}",
+        serde_json::to_string(&body["messages"]).unwrap()
+    );
+    assert_eq!(
+        assistant["tool_calls"][0]["function"]["name"],
+        "document_verify"
+    );
+}

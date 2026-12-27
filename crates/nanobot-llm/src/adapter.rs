@@ -21,6 +21,37 @@ pub struct ToolCallRef {
     pub arguments: String,
 }
 
+/// One provider-visible reasoning block of an assistant turn.
+///
+/// Providers with thinking modes return reasoning alongside the answer and
+/// require it to be passed back on later requests (DeepSeek's
+/// `reasoning_content` on tool-call turns; Anthropic's signed thinking
+/// blocks). `text` is the readable reasoning; `native` is the provider's
+/// own item as opaque JSON when the wire supplies one, so a replay can keep
+/// signatures and the exact field the provider sent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ReasoningBlock {
+    /// The reasoning text, as the provider reported it.
+    pub text: String,
+    /// Whether the provider withheld the text (a redacted thinking block).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub redacted: bool,
+    /// The provider's own item (opaque, preserved for replay).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native: Option<serde_json::Value>,
+}
+
+impl ReasoningBlock {
+    /// A reasoning block with just its text.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            redacted: false,
+            native: None,
+        }
+    }
+}
+
 /// A single message in a conversation.
 ///
 /// A tool-using turn is three messages, not one: the assistant message that
@@ -31,6 +62,12 @@ pub struct ToolCallRef {
 pub struct Message {
     pub role: Role,
     pub content: String,
+    /// Reasoning blocks the assistant produced alongside this message.
+    ///
+    /// They are carried for provider replay (thinking modes require them
+    /// back), not as model-visible answer text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasoning: Vec<ReasoningBlock>,
     /// Tool calls this assistant message requested.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_calls: Vec<ToolCallRef>,
@@ -49,10 +86,17 @@ impl Message {
         Self {
             role,
             content: content.into(),
+            reasoning: Vec::new(),
             tool_calls: Vec::new(),
             tool_call_id: None,
             image: None,
         }
+    }
+
+    /// Attach provider reasoning blocks to this message (assistant messages).
+    pub fn with_reasoning(mut self, reasoning: Vec<ReasoningBlock>) -> Self {
+        self.reasoning = reasoning;
+        self
     }
 
     /// A system message.
@@ -87,6 +131,7 @@ impl Message {
         Self {
             role: Role::Assistant,
             content: String::new(),
+            reasoning: Vec::new(),
             tool_calls: vec![ToolCallRef {
                 id: id.into(),
                 name: name.into(),
@@ -102,6 +147,7 @@ impl Message {
         Self {
             role: Role::Tool,
             content: content.into(),
+            reasoning: Vec::new(),
             tool_calls: Vec::new(),
             tool_call_id: Some(id.into()),
             image: None,

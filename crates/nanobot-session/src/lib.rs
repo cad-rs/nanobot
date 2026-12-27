@@ -28,9 +28,12 @@
 //! ## Projection rules
 //!
 //! `derive_messages()` projects `user/message`, `assistant/message`,
-//! `tool/call` + `tool/result` pairs, and `plan/rejected`. Everything else —
-//! including `Extension` unless the product registers a projector — serves UI
-//! replay and audit only.
+//! `tool/call` + `tool/result` pairs, and `plan/rejected`. An assistant
+//! message's reasoning rides on its own projected entry and on the tool calls
+//! that follow from the same provider response, so thinking-mode providers
+//! get it back on every assistant message. Everything else — including
+//! `Extension` unless the product registers a projector — serves UI replay
+//! and audit only.
 
 pub mod event;
 pub mod persistence;
@@ -38,7 +41,7 @@ pub mod projection;
 pub mod recovery;
 pub mod session;
 
-pub use event::{PlanProposal, SessionEvent, TurnEndReason, Usage};
+pub use event::{PlanProposal, ReasoningBlock, SessionEvent, TurnEndReason, Usage};
 #[cfg(not(target_family = "wasm"))]
 pub use persistence::{load, save};
 pub use projection::{derive_messages, ProjectedMessage};

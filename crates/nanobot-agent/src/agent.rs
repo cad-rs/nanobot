@@ -347,7 +347,7 @@ fn render_messages(messages: &[ProjectedMessage]) -> String {
         .map(|message| match message {
             ProjectedMessage::System(text) => format!("[system] {text}"),
             ProjectedMessage::User { content, .. } => format!("[user] {content}"),
-            ProjectedMessage::Assistant(text) => format!("[assistant] {text}"),
+            ProjectedMessage::Assistant { content, .. } => format!("[assistant] {content}"),
             ProjectedMessage::ToolCall {
                 name, arguments, ..
             } => format!("[tool call] {name} {arguments}"),
@@ -355,6 +355,30 @@ fn render_messages(messages: &[ProjectedMessage]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Carry the session's neutral reasoning blocks into the provider request.
+fn to_llm_reasoning(blocks: &[nanobot_session::ReasoningBlock]) -> Vec<nanobot_llm::ReasoningBlock> {
+    blocks
+        .iter()
+        .map(|block| nanobot_llm::ReasoningBlock {
+            text: block.text.clone(),
+            redacted: block.redacted,
+            native: block.native.clone(),
+        })
+        .collect()
+}
+
+/// Carry the provider's reasoning blocks into the session's neutral form.
+fn to_session_reasoning(blocks: &[nanobot_llm::ReasoningBlock]) -> Vec<nanobot_session::ReasoningBlock> {
+    blocks
+        .iter()
+        .map(|block| nanobot_session::ReasoningBlock {
+            text: block.text.clone(),
+            redacted: block.redacted,
+            native: block.native.clone(),
+        })
+        .collect()
 }
 
 /// Convert the wire accounting type into the session's.
@@ -1370,9 +1394,11 @@ impl Agent {
                                     None => Message::user(content),
                                 }
                             }
-                            nanobot_session::ProjectedMessage::Assistant(content) => {
-                                Message::assistant(content)
-                            }
+                            nanobot_session::ProjectedMessage::Assistant {
+                                content,
+                                reasoning,
+                            } => Message::assistant(content)
+                                .with_reasoning(to_llm_reasoning(&reasoning)),
                             nanobot_session::ProjectedMessage::System(content) => {
                                 Message::system(content)
                             }
@@ -1382,7 +1408,9 @@ impl Agent {
                                 id,
                                 name,
                                 arguments,
-                            } => Message::tool_call(id, name, arguments.to_string()),
+                                reasoning,
+                            } => Message::tool_call(id, name, arguments.to_string())
+                                .with_reasoning(to_llm_reasoning(&reasoning)),
                             nanobot_session::ProjectedMessage::ToolResult { id, output, .. } => {
                                 Message::tool_result(id, output)
                             }
@@ -1478,9 +1506,11 @@ impl Agent {
                         usage: block.usage.map(to_session_usage),
                     });
 
-                    if !block.text.is_empty() {
+                    if !block.text.is_empty() || !block.reasoning.is_empty() {
+                        let reasoning = to_session_reasoning(&block.reasoning);
                         self.inner.session.append(SessionEvent::AssistantMessage {
-                            content: block.text,
+                            content: block.text.clone(),
+                            reasoning,
                         });
                     }
 

@@ -23,6 +23,7 @@ fn derive_messages_projects_model_visible() {
     });
     s.append(SessionEvent::AssistantMessage {
         content: "hi".into(),
+        reasoning: Vec::new(),
     });
     s.append(SessionEvent::PlanRejected {
         plan_id: "p1".into(),
@@ -43,7 +44,13 @@ fn derive_messages_projects_model_visible() {
             image: None,
         }
     );
-    assert_eq!(messages[1], ProjectedMessage::Assistant("hi".into()));
+    assert_eq!(
+        messages[1],
+        ProjectedMessage::Assistant {
+            content: "hi".into(),
+            reasoning: Vec::new(),
+        }
+    );
     assert_eq!(
         messages[2],
         ProjectedMessage::System("Plan rejected: bad".into())
@@ -98,6 +105,7 @@ fn truncate_to_rewinds_the_log_and_resumes_numbering() {
     // Numbering resumes right after the rewind point, never reusing a seq.
     let next = s.append(SessionEvent::AssistantMessage {
         content: "after rewind".into(),
+        reasoning: Vec::new(),
     });
     assert_eq!(next, 2);
 
@@ -300,4 +308,69 @@ fn revert_past_the_end_is_a_noop() {
     s.append(SessionEvent::TurnStart { turn: 0 });
     assert_eq!(s.revert_to(99), 0);
     assert_eq!(s.len(), 1);
+}
+
+
+#[test]
+fn reasoning_follows_the_response_to_its_tool_calls_and_stops_at_the_next_user() {
+    use nanobot_session::ReasoningBlock;
+    let s = Session::new("reasoning_test");
+    let reasoning = vec![ReasoningBlock {
+        text: "think step by step".into(),
+        redacted: false,
+        native: Some(serde_json::json!({"reasoning_content": "think step by step"})),
+    }];
+    s.append(SessionEvent::UserMessage {
+        content: "build it".into(),
+        image: None,
+    });
+    s.append(SessionEvent::AssistantMessage {
+        content: "checking".into(),
+        reasoning: reasoning.clone(),
+    });
+    s.append(SessionEvent::ToolCall {
+        id: "c1".into(),
+        name: "add_feature".into(),
+        arguments: serde_json::json!({}),
+        seq: 0,
+    });
+    s.append(SessionEvent::ToolResult {
+        id: "c1".into(),
+        success: true,
+        output: "{}".into(),
+    });
+    s.append(SessionEvent::ToolCall {
+        id: "c2".into(),
+        name: "rebuild".into(),
+        arguments: serde_json::json!({}),
+        seq: 1,
+    });
+    s.append(SessionEvent::UserMessage {
+        content: "next step".into(),
+        image: None,
+    });
+    s.append(SessionEvent::ToolCall {
+        id: "c3".into(),
+        name: "list_features".into(),
+        arguments: serde_json::json!({}),
+        seq: 2,
+    });
+
+    let messages = s.derive_messages();
+    assert!(matches!(
+        &messages[1],
+        ProjectedMessage::Assistant { reasoning: r, .. } if r == &reasoning
+    ));
+    assert!(matches!(
+        &messages[2],
+        ProjectedMessage::ToolCall { id, reasoning: r, .. } if id == "c1" && r == &reasoning
+    ));
+    assert!(matches!(
+        &messages[4],
+        ProjectedMessage::ToolCall { id, reasoning: r, .. } if id == "c2" && r == &reasoning
+    ));
+    assert!(matches!(
+        &messages[6],
+        ProjectedMessage::ToolCall { id, reasoning: r, .. } if id == "c3" && r.is_empty()
+    ));
 }

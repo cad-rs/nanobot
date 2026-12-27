@@ -10,7 +10,7 @@
 //! per stream would need a completion chunk first (a provider that emits more
 //! than one message per stream).
 
-use crate::adapter::Usage;
+use crate::adapter::{ReasoningBlock, Usage};
 use crate::chunk::{StopReason, StreamChunk, ToolCallDelta};
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +19,9 @@ use serde::{Deserialize, Serialize};
 pub struct ResponseBlock {
     /// Concatenated response text.
     pub text: String,
+    /// Reasoning blocks the provider returned alongside the answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasoning: Vec<ReasoningBlock>,
     /// Assembled tool calls (index-ordered).
     pub tool_calls: Vec<AssembledToolCall>,
     /// Token accounting the provider reported for this response, if any.
@@ -55,6 +58,7 @@ pub struct AssembledToolCall {
 #[derive(Debug, Default)]
 pub struct BlockAssembler {
     text: String,
+    reasoning: Vec<ReasoningBlock>,
     tool_calls: Vec<AssembledToolCall>,
     /// Token accounting reported by the provider, when it reports any.
     usage: Option<Usage>,
@@ -77,6 +81,9 @@ impl BlockAssembler {
             StreamChunk::Text(delta) => {
                 self.text.push_str(&delta);
             }
+            StreamChunk::Reasoning(block) => {
+                self.reasoning.push(block);
+            }
             StreamChunk::ToolCall(delta) => {
                 self.push_tool_call(delta);
             }
@@ -96,6 +103,7 @@ impl BlockAssembler {
     /// same goes for a stop reason on an otherwise empty stream.
     pub fn finish(mut self) -> Option<ResponseBlock> {
         if self.text.is_empty()
+            && self.reasoning.is_empty()
             && self.tool_calls.is_empty()
             && self.usage.is_none()
             && self.stop_reason.is_none()
@@ -137,6 +145,7 @@ impl BlockAssembler {
     fn take_block(&mut self) -> ResponseBlock {
         ResponseBlock {
             text: std::mem::take(&mut self.text),
+            reasoning: std::mem::take(&mut self.reasoning),
             tool_calls: std::mem::take(&mut self.tool_calls),
             usage: self.usage.take(),
             stop_reason: self.stop_reason.take(),

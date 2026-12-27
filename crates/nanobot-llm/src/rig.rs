@@ -31,7 +31,8 @@ use rig_core::completion::{
 use rig_core::error::{ErrorKind, ErrorReport, ProviderError};
 use rig_core::message::{
     AssistantContent, AssistantMessage, CallId, DocumentSourceKind, Image, Message as RigMessage,
-    ToolCall as RigToolCall, ToolFunction, ToolName, ToolResult, ToolResultContent, UserContent,
+    Native as RigNative, Reasoning as RigReasoning, ToolCall as RigToolCall, ToolFunction,
+    ToolName, ToolResult, ToolResultContent, UserContent,
 };
 use rig_core::providers::anthropic::{Anthropic, AnthropicConfig};
 use rig_core::providers::openai::{OpenAI, OpenAIConfig, Route};
@@ -39,7 +40,9 @@ use rig_core::streaming::{
     CompletionStream, Item, Part, PartKind, Relayed, StreamEvent, StreamEvents,
 };
 
-use crate::adapter::{AdapterStream, LlmAdapter, LlmRequest, Message, Role, Usage};
+use crate::adapter::{
+    AdapterStream, LlmAdapter, LlmRequest, Message, ReasoningBlock, Role, ToolDefinition, Usage,
+};
 use crate::chunk::{StopReason, StreamChunk, ToolCallDelta};
 use crate::error::LlmError;
 use crate::retry::{RetryOn, RetryPolicy};
@@ -190,14 +193,15 @@ impl RigAdapter {
 impl LlmAdapter for RigAdapter {
     fn stream<'a>(&'a self, request: LlmRequest) -> AdapterStream<'a> {
         let model = request.model.clone();
-        let rig_request = match to_completion_request(request) {
-            Ok(request) => request,
+        let (rig_request, tool_names) = match to_completion_request(request) {
+            Ok(prepared) => prepared,
             Err(error) => return Box::pin(futures_util::stream::once(async move { Err(error) })),
         };
         let state = RigStream {
             provider: &self.provider,
             model,
             request: rig_request,
+            tool_names,
             retry: self.retry.clone(),
             sleep: Arc::clone(&self.sleep),
             relay: None,
@@ -223,6 +227,8 @@ struct RigStream<'a> {
     provider: &'a Provider,
     model: String,
     request: CompletionRequest,
+    /// Canonical <-> provider-safe tool names for this request.
+    tool_names: ToolNames,
     retry: RetryPolicy,
     sleep: Arc<dyn Fn(Duration) + Send + Sync>,
     relay: Option<StreamEvents>,
@@ -288,7 +294,7 @@ impl RigStream<'_> {
                     push_response_chunks(&mut self.pending, &response);
                 }
                 Some(Ok(Relayed::Item(Item::Event(event)))) => {
-                    if let Some(chunk) = map_event(event, &mut self.args_seen) {
+                    if let Some(chunk) = map_event(event, &mut self.args_seen, &self.tool_names) {
                         if matches!(chunk, StreamChunk::Text(_) | StreamChunk::ToolCall(_)) {
                             self.emitted = true;
                         }
@@ -336,6 +342,18 @@ fn push_response_chunks(
     pending: &mut VecDeque<Result<StreamChunk, LlmError>>,
     response: &CompletionResponse,
 ) {
+    for block in &response.choice {
+        if let AssistantContent::Reasoning(reasoning) = block {
+            pending.push_back(Ok(StreamChunk::Reasoning(ReasoningBlock {
+                text: reasoning.text.clone(),
+                redacted: reasoning.redacted,
+                native: reasoning
+                    .native
+                    .as_ref()
+                    .and_then(|native| serde_json::to_value(native).ok()),
+            })));
+        }
+    }
     let usage = response.usage;
     if usage.input_tokens.is_some() || usage.output_tokens.is_some() || usage.total_tokens.is_some()
     {
@@ -348,9 +366,15 @@ fn push_response_chunks(
 
 /// Convert a rig stream event into the chunk vocabulary the assembler reads.
 ///
-/// `Reasoning` events have no [`StreamChunk`] variant yet and are dropped:
-/// they are not part of the model-visible answer text.
-fn map_event(event: StreamEvent, args_seen: &mut HashSet<usize>) -> Option<StreamChunk> {
+/// Reasoning fragments are not emitted here: the completed provider blocks
+/// (with their opaque native item) arrive with the final response and are
+/// queued by [`push_response_chunks`]. Tool names coming back from the
+/// provider are mapped from their wire alias to the canonical harness name.
+fn map_event(
+    event: StreamEvent,
+    args_seen: &mut HashSet<usize>,
+    tool_names: &ToolNames,
+) -> Option<StreamChunk> {
     let index = |part: Part| u32::try_from(part.index()).unwrap_or(u32::MAX);
     match event {
         StreamEvent::Start { part, kind, name } => {
@@ -361,7 +385,7 @@ fn map_event(event: StreamEvent, args_seen: &mut HashSet<usize>) -> Option<Strea
             Some(StreamChunk::ToolCall(ToolCallDelta {
                 index: index(part),
                 id: None,
-                name: name.map(|name| name.to_string()),
+                name: name.map(|name| tool_names.canonical(name.as_str())),
                 arguments_fragment: String::new(),
             }))
         }
@@ -386,7 +410,7 @@ fn map_event(event: StreamEvent, args_seen: &mut HashSet<usize>) -> Option<Strea
                 Some(StreamChunk::ToolCall(ToolCallDelta {
                     index: index(part),
                     id: Some(call.id.to_string()),
-                    name: Some(call.function.name.to_string()),
+                    name: Some(tool_names.canonical(call.function.name.as_str())),
                     arguments_fragment,
                 }))
             }
@@ -423,8 +447,116 @@ fn tool_name(name: &str) -> ToolName {
     ToolName::new(name).expect("a non-empty tool name")
 }
 
-/// Translate the harness request into rig's completion request.
-fn to_completion_request(request: LlmRequest) -> Result<CompletionRequest, LlmError> {
+/// The longest provider-safe tool name (OpenAI and Anthropic both cap names).
+const PROVIDER_TOOL_NAME_MAX: usize = 64;
+
+/// Rewrite a canonical tool name into the character set provider APIs accept
+/// (`^[a-zA-Z0-9_-]+$`). Dots are the common offender: rcads's `document.verify`
+/// becomes `document_verify` on the wire.
+fn sanitize_tool_name(name: &str) -> String {
+    let mut out: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if out.is_empty() {
+        out.push_str("tool");
+    }
+    if out.len() > PROVIDER_TOOL_NAME_MAX {
+        out.truncate(PROVIDER_TOOL_NAME_MAX);
+    }
+    out
+}
+
+/// Canonical harness tool names <-> provider wire names for one request.
+///
+/// The harness speaks dotted names (`document.verify`); several providers
+/// reject anything outside `[A-Za-z0-9_-]` for the whole request. Aliases are
+/// assigned deterministically per request and mapped back on every tool call
+/// the provider streams, so the harness only ever sees its own names.
+#[derive(Debug, Clone, Default)]
+struct ToolNames {
+    by_canonical: HashMap<String, String>,
+    by_wire: HashMap<String, String>,
+}
+
+impl ToolNames {
+    /// Build the alias table from the request's tools and history calls.
+    fn for_request(tools: &[ToolDefinition], messages: &[Message]) -> Self {
+        let mut names = Self::default();
+        let mut taken: HashSet<String> = HashSet::new();
+        for tool in tools {
+            names.insert(&tool.name, &mut taken);
+        }
+        for message in messages {
+            for call in &message.tool_calls {
+                names.insert(&call.name, &mut taken);
+            }
+        }
+        names
+    }
+
+    fn insert(&mut self, canonical: &str, taken: &mut HashSet<String>) {
+        if self.by_canonical.contains_key(canonical) {
+            return;
+        }
+        let base = sanitize_tool_name(canonical);
+        let mut wire = base.clone();
+        let mut suffix = 2u32;
+        while taken.contains(&wire) {
+            let tail = format!("_{suffix}");
+            let keep = PROVIDER_TOOL_NAME_MAX.saturating_sub(tail.len());
+            let mut stem = base.clone();
+            stem.truncate(keep);
+            wire = format!("{stem}{tail}");
+            suffix += 1;
+        }
+        taken.insert(wire.clone());
+        self.by_wire.insert(wire.clone(), canonical.to_string());
+        self.by_canonical.insert(canonical.to_string(), wire);
+    }
+
+    /// The provider-facing spelling of a canonical harness tool name.
+    fn wire(&self, canonical: &str) -> String {
+        self.by_canonical
+            .get(canonical)
+            .cloned()
+            .unwrap_or_else(|| sanitize_tool_name(canonical))
+    }
+
+    /// The canonical harness spelling of a provider-facing tool name.
+    fn canonical(&self, wire: &str) -> String {
+        self.by_wire
+            .get(wire)
+            .cloned()
+            .unwrap_or_else(|| wire.to_string())
+    }
+}
+
+/// Rebuild a rig reasoning block from the harness one, restoring the
+/// provider's opaque item when it survived serialization.
+fn to_rig_reasoning(block: &ReasoningBlock) -> RigReasoning {
+    let mut reasoning = RigReasoning {
+        text: block.text.clone(),
+        redacted: block.redacted,
+        native: None,
+    };
+    if let Some(native) = &block.native {
+        if let Ok(parsed) = serde_json::from_value::<RigNative>(native.clone()) {
+            reasoning.native = Some(parsed);
+        }
+    }
+    reasoning
+}
+
+/// Translate the harness request into rig's completion request and the tool
+/// name alias table the stream needs to map call names back.
+fn to_completion_request(request: LlmRequest) -> Result<(CompletionRequest, ToolNames), LlmError> {
     let LlmRequest {
         model: _,
         messages,
@@ -432,6 +564,8 @@ fn to_completion_request(request: LlmRequest) -> Result<CompletionRequest, LlmEr
         temperature,
         max_tokens,
     } = request;
+
+    let tool_names = ToolNames::for_request(&tools, &messages);
 
     // Tool results need their tool's name in rig's vocabulary (some wires
     // replay it); the harness only links them by call id, so recover the
@@ -444,7 +578,7 @@ fn to_completion_request(request: LlmRequest) -> Result<CompletionRequest, LlmEr
                 names.insert(call.id.clone(), call.name.clone());
             }
         }
-        history.push(Arc::new(to_rig_message(message, &names)));
+        history.push(Arc::new(to_rig_message(message, &names, &tool_names)));
     }
 
     // rig's request is `#[non_exhaustive]`; build it through the builder.
@@ -458,7 +592,7 @@ fn to_completion_request(request: LlmRequest) -> Result<CompletionRequest, LlmEr
         .into_iter()
         .map(|tool| {
             RigToolDefinition::new(
-                tool_name(&tool.name),
+                tool_name(&tool_names.wire(&tool.name)),
                 tool.description,
                 tool.parameters_schema,
             )
@@ -473,11 +607,20 @@ fn to_completion_request(request: LlmRequest) -> Result<CompletionRequest, LlmEr
     if let Some(max_tokens) = max_tokens {
         rig_request = rig_request.max_tokens(u64::from(max_tokens));
     }
-    Ok(rig_request)
+    // The harness rebuilds its history from the session log, so turns carry
+    // no provider `Origin`. Ask rig to keep reasoning as reasoning where the
+    // target has a field for it (DeepSeek's `reasoning_content`), instead of
+    // downgrading it to plain answer text.
+    rig_request.foreign_reasoning = true;
+    Ok((rig_request, tool_names))
 }
 
 /// Translate one harness message into rig's message vocabulary.
-fn to_rig_message(message: &Message, names: &HashMap<String, String>) -> RigMessage {
+fn to_rig_message(
+    message: &Message,
+    names: &HashMap<String, String>,
+    tool_names: &ToolNames,
+) -> RigMessage {
     match message.role {
         Role::System => RigMessage::System {
             content: message.content.clone(),
@@ -498,11 +641,17 @@ fn to_rig_message(message: &Message, names: &HashMap<String, String>) -> RigMess
         }
         Role::Assistant => {
             let mut content = Vec::new();
+            for reasoning in &message.reasoning {
+                content.push(AssistantContent::Reasoning(to_rig_reasoning(reasoning)));
+            }
             if !message.content.is_empty() {
                 content.push(AssistantContent::text(message.content.clone()));
             }
             for call in &message.tool_calls {
-                let function = ToolFunction::parse(tool_name(&call.name), &call.arguments);
+                let function = ToolFunction::parse(
+                    tool_name(&tool_names.wire(&call.name)),
+                    &call.arguments,
+                );
                 content.push(AssistantContent::ToolCall(RigToolCall::from_wire(
                     call.id.clone(),
                     function,
@@ -519,11 +668,11 @@ fn to_rig_message(message: &Message, names: &HashMap<String, String>) -> RigMess
             let id = message.tool_call_id.clone().unwrap_or_default();
             let name = names
                 .get(&id)
-                .map(|name| tool_name(name))
-                .unwrap_or_else(|| tool_name("tool"));
+                .map(|name| tool_names.wire(name))
+                .unwrap_or_else(|| "tool".to_string());
             let result = ToolResult {
                 call: CallId::from_wire(id),
-                name,
+                name: tool_name(&name),
                 content: vec![ToolResultContent::text(message.content.clone())],
                 is_error: false,
             };
@@ -578,7 +727,7 @@ mod tests {
 
     #[test]
     fn messages_map_to_the_rig_vocabulary() {
-        let rig = to_completion_request(request(vec![
+        let (rig, _) = to_completion_request(request(vec![
             Message::system("be terse"),
             Message::user("hello"),
             Message::assistant("hi"),
@@ -597,7 +746,7 @@ mod tests {
 
     #[test]
     fn a_user_image_is_carried_as_an_image_url_part() {
-        let rig = to_completion_request(request(vec![Message::user_with_image(
+        let (rig, _) = to_completion_request(request(vec![Message::user_with_image(
             "read the drawing",
             "data:image/png;base64,AAAA",
         )]))
@@ -618,7 +767,7 @@ mod tests {
 
     #[test]
     fn tool_calls_and_results_keep_their_link() {
-        let rig = to_completion_request(request(vec![
+        let (rig, _) = to_completion_request(request(vec![
             Message::tool_call("call_1", "measure", r#"{"name":"x"}"#),
             Message::tool_result("call_1", r#"{"ok":true}"#),
         ]))
@@ -647,7 +796,7 @@ mod tests {
 
     #[test]
     fn tool_definitions_are_forwarded_with_their_schema() {
-        let rig = to_completion_request(LlmRequest {
+        let (rig, _) = to_completion_request(LlmRequest {
             model: "m".into(),
             messages: vec![Message::user("hi")],
             tools: vec![crate::adapter::ToolDefinition {
@@ -668,6 +817,108 @@ mod tests {
         assert_eq!(rig.tools[0].parameters["type"], "object");
         assert_eq!(rig.temperature, Some(0.25));
         assert_eq!(rig.max_tokens, Some(64));
+    }
+
+    #[test]
+    fn dotted_tool_names_are_aliased_for_the_provider_and_mapped_back() {
+        let message = Message::tool_call("call_1", "document.verify", "{}");
+        let (rig, names) = to_completion_request(LlmRequest {
+            model: "m".into(),
+            messages: vec![message, Message::tool_result("call_1", "{}")],
+            tools: vec![
+                crate::adapter::ToolDefinition {
+                    name: "document.verify".into(),
+                    description: "verify".into(),
+                    parameters_schema: serde_json::json!({"type": "object"}),
+                },
+                crate::adapter::ToolDefinition {
+                    name: "add_feature".into(),
+                    description: "add".into(),
+                    parameters_schema: serde_json::json!({"type": "object"}),
+                },
+            ],
+            temperature: None,
+            max_tokens: None,
+        })
+        .expect("converted");
+
+        assert_eq!(rig.tools.len(), 2);
+        assert_eq!(rig.tools[0].name.as_str(), "document_verify");
+        assert_eq!(rig.tools[1].name.as_str(), "add_feature");
+        let RigMessage::Assistant(turn) = &*rig.chat_history[0] else {
+            panic!("expected an assistant message");
+        };
+        let AssistantContent::ToolCall(call) = &turn.content[0] else {
+            panic!("expected a tool call");
+        };
+        assert_eq!(call.function.name.as_str(), "document_verify");
+        let RigMessage::User { content } = &*rig.chat_history[1] else {
+            panic!("expected a tool result");
+        };
+        let UserContent::ToolResult(result) = &content[0] else {
+            panic!("expected a tool result part");
+        };
+        assert_eq!(result.name.as_str(), "document_verify");
+        assert_eq!(names.canonical("document_verify"), "document.verify");
+        assert_eq!(names.canonical("add_feature"), "add_feature");
+        // The alias never collides with a real underscore tool name.
+        assert_eq!(names.wire("document.verify"), "document_verify");
+    }
+
+    #[test]
+    fn colliding_tool_aliases_get_a_distinct_suffix() {
+        let (rig, names) = to_completion_request(LlmRequest {
+            model: "m".into(),
+            messages: vec![Message::user("hi")],
+            tools: vec![
+                crate::adapter::ToolDefinition {
+                    name: "document.verify".into(),
+                    description: "a".into(),
+                    parameters_schema: serde_json::json!({"type": "object"}),
+                },
+                crate::adapter::ToolDefinition {
+                    name: "document_verify".into(),
+                    description: "b".into(),
+                    parameters_schema: serde_json::json!({"type": "object"}),
+                },
+            ],
+            temperature: None,
+            max_tokens: None,
+        })
+        .expect("converted");
+        assert_eq!(rig.tools[0].name.as_str(), "document_verify");
+        assert_eq!(rig.tools[1].name.as_str(), "document_verify_2");
+        assert_eq!(names.canonical("document_verify"), "document.verify");
+        assert_eq!(names.canonical("document_verify_2"), "document_verify");
+    }
+
+    #[test]
+    fn reasoning_blocks_are_carried_into_the_rig_message() {
+        // Build a native item the way a provider stream would: rig computes
+        // the fingerprint over its canonical reasoning block.
+        let decoded = AssistantContent::Reasoning(RigReasoning::new("let me think"))
+            .with_native(serde_json::json!({"reasoning_content": "let me think"}));
+        let AssistantContent::Reasoning(decoded) = decoded else {
+            unreachable!()
+        };
+        let mut block = ReasoningBlock::new("let me think");
+        block.native = decoded.native.as_ref().map(|native| serde_json::to_value(native).unwrap());
+        let (rig, _) = to_completion_request(request(vec![
+            Message::assistant("answer").with_reasoning(vec![block]),
+        ]))
+        .expect("converted");
+        let RigMessage::Assistant(turn) = &*rig.chat_history[0] else {
+            panic!("expected an assistant message");
+        };
+        let AssistantContent::Reasoning(r) = &turn.content[0] else {
+            panic!("expected a reasoning block, got {:?}", turn.content);
+        };
+        assert_eq!(r.text, "let me think");
+        assert!(
+            AssistantContent::Reasoning(r.clone()).native_item().is_some(),
+            "the provider item must still be current for replay"
+        );
+        assert!(matches!(&turn.content[1], AssistantContent::Text(t) if t.text == "answer"));
     }
 
     #[test]

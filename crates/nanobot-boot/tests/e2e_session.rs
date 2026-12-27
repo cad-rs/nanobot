@@ -152,6 +152,7 @@ fn turns(mut events: Vec<SessionEvent>, count: usize) -> Vec<SessionEvent> {
         });
         events.push(SessionEvent::AssistantMessage {
             content: format!("turn {turn} reply"),
+            reasoning: Vec::new(),
         });
     }
     events

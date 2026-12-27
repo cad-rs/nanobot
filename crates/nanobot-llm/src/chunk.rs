@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::adapter::Usage;
+use crate::adapter::{ReasoningBlock, Usage};
 
 /// A single streaming delta from an LLM provider.
 ///
@@ -24,6 +24,12 @@ use crate::adapter::Usage;
 pub enum StreamChunk {
     /// Incremental response text content.
     Text(String),
+    /// One completed reasoning block (thinking mode) the provider returned.
+    ///
+    /// Emitted once per provider reasoning block when the response completes;
+    /// the block carries the provider's opaque item too, so replay keeps the
+    /// exact field/signature the provider sent.
+    Reasoning(ReasoningBlock),
     /// A tool-call delta (index, id, name, arguments fragment).
     ToolCall(ToolCallDelta),
     /// Token accounting for the response so far (providers send it last).

@@ -18,7 +18,7 @@
 //! stays inside its context window while the log keeps every event. An entry
 //! covered by a later one is superseded and emits nothing.
 
-use crate::event::SessionEvent;
+use crate::event::{ReasoningBlock, SessionEvent};
 use crate::session::LogEntry;
 
 /// A projected message ready for model history.
@@ -30,11 +30,19 @@ pub enum ProjectedMessage {
         /// The image carried by the user message, when present.
         image: Option<String>,
     },
-    Assistant(String),
+    Assistant {
+        content: String,
+        /// Reasoning blocks from the same assistant response (for replay).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        reasoning: Vec<ReasoningBlock>,
+    },
     ToolCall {
         id: String,
         name: String,
         arguments: serde_json::Value,
+        /// Reasoning of the assistant response that requested this call.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        reasoning: Vec<ReasoningBlock>,
     },
     ToolResult {
         id: String,
@@ -68,6 +76,11 @@ pub fn derive_messages(entries: &[LogEntry]) -> Vec<ProjectedMessage> {
     let mut messages = Vec::new();
     let mut emitted: Vec<u32> = Vec::new();
     let mut iter = entries.iter().peekable();
+    // Reasoning of the current assistant response: its own message and every
+    // tool call it yields carry it, so providers that require reasoning back
+    // (DeepSeek thinking, Anthropic extended thinking) see it on each
+    // assistant message. Cleared at the next user message.
+    let mut current_reasoning: Vec<ReasoningBlock> = Vec::new();
 
     while let Some(entry) = iter.next() {
         // A live compaction starts here: its summary stands in for the whole
@@ -97,13 +110,27 @@ pub fn derive_messages(entries: &[LogEntry]) -> Vec<ProjectedMessage> {
             SessionEvent::UserMessage {
                 content, image, ..
             } => {
+                current_reasoning.clear();
                 messages.push(ProjectedMessage::User {
                     content: content.clone(),
                     image: image.clone(),
                 });
             }
-            SessionEvent::AssistantMessage { content } => {
-                messages.push(ProjectedMessage::Assistant(content.clone()));
+            SessionEvent::AssistantMessage {
+                content,
+                reasoning,
+            } => {
+                current_reasoning = reasoning.clone();
+                // A reasoning-only block (no answer text) only needs to seed
+                // the tool calls that follow; an empty text message is
+                // otherwise kept as before.
+                if content.is_empty() && !reasoning.is_empty() {
+                    continue;
+                }
+                messages.push(ProjectedMessage::Assistant {
+                    content: content.clone(),
+                    reasoning: reasoning.clone(),
+                });
             }
             SessionEvent::ToolCall {
                 id,
@@ -115,6 +142,7 @@ pub fn derive_messages(entries: &[LogEntry]) -> Vec<ProjectedMessage> {
                     id: id.clone(),
                     name: name.clone(),
                     arguments: arguments.clone(),
+                    reasoning: current_reasoning.clone(),
                 });
             }
             SessionEvent::ToolResult {
@@ -202,6 +230,7 @@ mod tests {
         });
         session.append(SessionEvent::AssistantMessage {
             content: "old answer".to_string(),
+            reasoning: Vec::new(),
         });
         let covered_up_to = session.events().last().unwrap().seq;
 

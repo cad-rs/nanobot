@@ -34,6 +34,24 @@ pub struct Usage {
     pub total_tokens: u32,
 }
 
+/// One provider reasoning block of an assistant turn.
+///
+/// The session stores it so a later step of the same turn can pass the
+/// reasoning back to thinking-mode providers (DeepSeek requires
+/// `reasoning_content` on tool-call turns; Anthropic requires signed thinking
+/// blocks). `native` is the provider's own opaque item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ReasoningBlock {
+    /// Readable reasoning text as the provider reported it.
+    pub text: String,
+    /// Whether the provider withheld the text (a redacted thinking block).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub redacted: bool,
+    /// The provider's own item, kept verbatim for replay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native: Option<serde_json::Value>,
+}
+
 /// A plan proposal from the model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlanProposal {
@@ -71,7 +89,12 @@ pub enum SessionEvent {
         image: Option<String>,
     },
     /// Complete assistant message.
-    AssistantMessage { content: String },
+    AssistantMessage {
+        content: String,
+        /// Reasoning blocks from the same provider response, kept for replay.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        reasoning: Vec<ReasoningBlock>,
+    },
 
     // -- tool calls --
     /// A tool call was dispatched.

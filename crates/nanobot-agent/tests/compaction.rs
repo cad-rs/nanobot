@@ -20,6 +20,7 @@ fn session_with_turns(turns: usize, messages_per_turn: usize) -> Session {
             });
             session.append(SessionEvent::AssistantMessage {
                 content: format!("turn {turn} reply {index}"),
+                reasoning: Vec::new(),
             });
         }
     }

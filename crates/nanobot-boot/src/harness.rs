@@ -366,6 +366,7 @@ pub struct HarnessBuilder {
     profile: HarnessProfile,
     profile_source: Option<PathBuf>,
     settings_path: Option<PathBuf>,
+    shared_settings: Option<Arc<Mutex<Settings>>>,
     account_provider: Option<SharedAccountProvider>,
     adapters: Vec<(String, Arc<dyn LlmAdapter>)>,
     registry: Option<Arc<ToolRegistry>>,
@@ -391,6 +392,7 @@ impl HarnessBuilder {
             profile: HarnessProfile::default(),
             profile_source: None,
             settings_path: None,
+            shared_settings: None,
             account_provider: None,
             adapters: Vec::new(),
             registry: None,
@@ -442,6 +444,18 @@ impl HarnessBuilder {
     /// so an assembly never touches the real user config directory.
     pub fn with_settings_path(mut self, path: PathBuf) -> Self {
         self.settings_path = Some(path);
+        self
+    }
+
+    /// Share an already-loaded settings store with the assembled harness.
+    ///
+    /// A product whose shell edits the same user settings (theme, model
+    /// profiles) loads the store once and hands the same `Arc` to the shell
+    /// and to every session harness it assembles — changes made in one are
+    /// then visible to the other without reloading the file. When unset, the
+    /// harness loads (and owns) the conventional settings file as before.
+    pub fn with_settings(mut self, settings: Arc<Mutex<Settings>>) -> Self {
+        self.shared_settings = Some(settings);
         self
     }
 
@@ -574,6 +588,7 @@ impl HarnessBuilder {
             profile,
             profile_source,
             settings_path,
+            shared_settings,
             account_provider,
             adapters,
             registry,
@@ -600,11 +615,16 @@ impl HarnessBuilder {
         let settings_file = settings_path.unwrap_or_else(|| {
             crate::settings::user_config_dir(&profile.id).join(SETTINGS_FILE)
         });
-        let (settings, settings_error) = crate::settings::load_settings(&settings_file);
+        let (settings, settings_error) = match shared_settings {
+            Some(settings) => (settings, None),
+            None => {
+                let (settings, error) = crate::settings::load_settings(&settings_file);
+                (Arc::new(Mutex::new(settings)), error)
+            }
+        };
         if let Some(error) = settings_error {
             notes.push(error);
         }
-        let settings = Arc::new(Mutex::new(settings));
 
         let session = Session::new(session_id.clone());
 
