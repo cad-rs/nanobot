@@ -11,7 +11,10 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-/// One turn-starting message: text plus an optional image.
+/// One user-role input message: text plus an optional image.
+///
+/// Used for turn-starting messages and for step-level steering/deferred
+/// messages (a tool's injected notice or image attachment).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TurnMessage {
     /// The text content.
@@ -47,7 +50,7 @@ impl From<&str> for TurnMessage {
 #[derive(Default)]
 pub struct Inbox {
     next_turn: Mutex<VecDeque<TurnMessage>>,
-    next_step: Mutex<VecDeque<String>>,
+    next_step: Mutex<VecDeque<TurnMessage>>,
 }
 
 impl Inbox {
@@ -61,9 +64,14 @@ impl Inbox {
         self.next_turn.lock().unwrap().push_back(message.into());
     }
 
-    /// Push a message that will inject into the current step (steering).
+    /// Push a text message that will inject into the current step (steering).
     pub fn push_step(&self, message: impl Into<String>) {
-        self.next_step.lock().unwrap().push_back(message.into());
+        self.push_step_message(TurnMessage::text(message));
+    }
+
+    /// Push a step message carrying text and an optional image data URL.
+    pub fn push_step_message(&self, message: TurnMessage) {
+        self.next_step.lock().unwrap().push_back(message);
     }
 
     /// Pop the next turn message, if any.
@@ -71,9 +79,19 @@ impl Inbox {
         self.next_turn.lock().unwrap().pop_front()
     }
 
-    /// Pop the next step message, if any.
-    pub fn pop_step(&self) -> Option<String> {
+    /// Pop the next step message, if any, keeping its image.
+    pub fn pop_step_message(&self) -> Option<TurnMessage> {
         self.next_step.lock().unwrap().pop_front()
+    }
+
+    /// Drain every pending step message in FIFO order.
+    pub fn drain_steps(&self) -> Vec<TurnMessage> {
+        self.next_step.lock().unwrap().drain(..).collect()
+    }
+
+    /// Pop the next step message's text, if any.
+    pub fn pop_step(&self) -> Option<String> {
+        self.pop_step_message().map(|message| message.content)
     }
 
 

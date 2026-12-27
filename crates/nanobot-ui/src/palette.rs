@@ -266,7 +266,7 @@ impl<S: SessionView> HarnessShell<S> {
         self.on_rewind.as_ref()?;
         let text = self.transcript().entries().iter().find_map(|entry| {
             match (&entry.kind, entry.seq == seq) {
-                (EntryKind::User { text }, true) => Some(text.clone()),
+                (EntryKind::User { text, .. }, true) => Some(text.clone()),
                 _ => None,
             }
         })?;

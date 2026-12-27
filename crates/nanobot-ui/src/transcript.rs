@@ -133,6 +133,9 @@ impl ToolCall {
 pub enum EntryKind {
     User {
         text: String,
+        /// Optional image data URL (`data:image/png;base64,...`), rendered
+        /// inline under the text.
+        image: Option<String>,
     },
     /// An answer, in markdown. `streaming` while more is still arriving.
     Assistant {
@@ -190,7 +193,22 @@ impl Entry {
     }
 
     pub fn user(seq: u64, text: impl Into<String>) -> Self {
-        Self::new(seq, EntryKind::User { text: text.into() })
+        Self::new(seq, EntryKind::User { text: text.into(), image: None })
+    }
+
+    /// A user message carrying an image data URL (a snapshot or drawing).
+    pub fn user_with_image(
+        seq: u64,
+        text: impl Into<String>,
+        image: impl Into<String>,
+    ) -> Self {
+        Self::new(
+            seq,
+            EntryKind::User {
+                text: text.into(),
+                image: Some(image.into()),
+            },
+        )
     }
 
     /// A finished answer.

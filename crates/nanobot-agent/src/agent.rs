@@ -29,7 +29,7 @@
 //! back to the model as a steering message and the plan stays `Executing`;
 //! once `MAX_VERIFY_RETRIES` is spent it becomes `Contingent`.
 
-use crate::inbox::Inbox;
+use crate::inbox::{Inbox, TurnMessage};
 use crate::plan::{Plan, PlanState};
 use nanobot_llm::{BlockAssembler, LlmRequest, LlmRuntime, Message, ToolDefinition};
 use nanobot_session::{ProjectedMessage, Session, SessionEvent, TurnEndReason, derive_messages};
@@ -129,6 +129,36 @@ pub trait PlanVerifier: Send + Sync {
     fn grade(&self, intent: &serde_json::Value) -> Result<GradeVerdict, GradeVerdict>;
 }
 
+/// A user-role message a tool asks the harness to append after its result:
+/// a service notice or an image attachment. The agent queues it for the next
+/// step, so it reaches both the transcript and the model without breaking the
+/// tool-call/tool-result pairing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeferredContext {
+    /// Text shown to the model and the user.
+    pub content: String,
+    /// Optional image as a data URL (`data:image/png;base64,...`).
+    pub image: Option<String>,
+}
+
+impl DeferredContext {
+    /// A text-only deferred message.
+    pub fn text(content: impl Into<String>) -> Self {
+        Self {
+            content: content.into(),
+            image: None,
+        }
+    }
+
+    /// A deferred message carrying one image data URL.
+    pub fn with_image(content: impl Into<String>, image: impl Into<String>) -> Self {
+        Self {
+            content: content.into(),
+            image: Some(image.into()),
+        }
+    }
+}
+
 /// Trait for tool execution backends.
 ///
 /// The agent logs tool calls to the session, then calls the executor
@@ -169,6 +199,14 @@ pub trait ToolExecutor: Send + Sync {
     /// roll back.
     fn restore(&self, checkpoint: Box<dyn RestorePoint>) {
         let _ = checkpoint;
+    }
+
+    /// Context messages the last tool call wants appended after its result
+    /// (service notices, screenshots/drawing images). The agent drains this
+    /// after each execution and injects the messages as the next step's user
+    /// message. Executors without deferred context answer an empty list.
+    fn take_deferred_context(&self) -> Vec<DeferredContext> {
+        Vec::new()
     }
 }
 
@@ -1361,14 +1399,31 @@ impl Agent {
                     .telemetry()
                     .start_span(SpanOptions::new("agent.step", SpanKind::AgentStep));
 
-                // Get next step message (steering). For the first step, use the
-                // turn message; for subsequent steps, use steering or empty.
-                // The turn's own message may carry an image; steering messages
-                // are text-only.
+                // Get next step message (steering or tool-deferred context).
+                // For the first step, use the turn message; for subsequent
+                // steps, use the queued step message or empty. Both may carry
+                // an image (a snapshot or a drawing attachment).
                 let (step_message, step_image) = if step == 0 {
                     (message.content.clone(), message.image.clone())
                 } else {
-                    (self.inner.inbox.pop_step().unwrap_or_default(), None)
+                    // Drain every queued step message into this step: notices
+                    // and steering share the user turn instead of costing one
+                    // model call each. One image rides the combined message.
+                    let pending = self.inner.inbox.drain_steps();
+                    let mut content = String::new();
+                    let mut image: Option<String> = None;
+                    for next in pending {
+                        if !next.content.is_empty() {
+                            if !content.is_empty() {
+                                content.push_str("\n\n");
+                            }
+                            content.push_str(&next.content);
+                        }
+                        if image.is_none() {
+                            image = next.image;
+                        }
+                    }
+                    (content, image)
                 };
 
                 // user/message
@@ -1653,6 +1708,15 @@ impl Agent {
                         }
 
                         let _ = self.execute_and_log(&executor, &tc.id, &tc.name, &args, seq);
+                        // Context a tool deferred (a notice or an image
+                        // attachment) joins the next step's user message, so
+                        // the model and the transcript both see it.
+                        for context in executor.take_deferred_context() {
+                            self.inner.inbox.push_step_message(TurnMessage {
+                                content: context.content,
+                                image: context.image,
+                            });
+                        }
                     }
                 }
 

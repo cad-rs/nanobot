@@ -31,9 +31,9 @@ pub mod job;
 pub mod plan;
 
 pub use agent::{
-    Agent, AgentState, GradeVerdict, PlanVerifier, ReplayOutcome, RestorePoint, ToolExecutor,
-    WriteCheck, WriteOutcome, DEFAULT_COMPACTION_THRESHOLD,
+    Agent, AgentState, DeferredContext, GradeVerdict, PlanVerifier, ReplayOutcome, RestorePoint,
+    ToolExecutor, WriteCheck, WriteOutcome, DEFAULT_COMPACTION_THRESHOLD,
 };
-pub use inbox::Inbox;
+pub use inbox::{Inbox, TurnMessage};
 pub use job::{Job, JobContext, JobEvent, JobQueue, JobResult, JobRunner, JobSpec, JobState};
 pub use plan::{Plan, PlanState};

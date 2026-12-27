@@ -20,8 +20,8 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
-    div, list, prelude::*, px, AnyElement, Context, Entity, FollowMode, Hsla, ListAlignment,
-    ListState, MouseButton, MouseDownEvent, SharedString,
+    div, img, list, prelude::*, px, AnyElement, Context, Entity, FollowMode, Hsla, Image as GpuiImage,
+    ImageFormat, ImageSource, ListAlignment, ListState, MouseButton, MouseDownEvent, SharedString,
 };
 use gpui_component::text::{TextView, TextViewState};
 use gpui_component::ActiveTheme as _;
@@ -92,6 +92,7 @@ impl RowKey {
 pub enum RowKind {
     User {
         text: String,
+        image: Option<String>,
     },
     /// One segment of an answer.
     Markdown {
@@ -135,6 +136,25 @@ pub struct Row {
     pub anchor: Option<String>,
 }
 
+/// Decode one `data:image/...;base64,...` URL into a gpui image source.
+/// Unknown media types or malformed payloads return `None` (the row still
+/// shows its text).
+fn data_url_image_source(data_url: &str) -> Option<ImageSource> {
+    use base64::Engine as _;
+    let rest = data_url.strip_prefix("data:")?;
+    let (meta, payload) = rest.split_once(',')?;
+    let media = meta.strip_suffix(";base64")?;
+    let format = match media {
+        "image/png" => ImageFormat::Png,
+        "image/jpeg" | "image/jpg" => ImageFormat::Jpeg,
+        _ => return None,
+    };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload.trim())
+        .ok()?;
+    Some(std::sync::Arc::new(GpuiImage::from_bytes(format, bytes)).into())
+}
+
 /// The transcript as rows, in order.
 pub fn rows(entries: &[Entry]) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
@@ -146,7 +166,10 @@ pub fn rows(entries: &[Entry]) -> Vec<Row> {
             anchor: entry.anchor.clone(),
         };
         match &entry.kind {
-            EntryKind::User { text } => rows.push(row(RowKind::User { text: text.clone() })),
+            EntryKind::User { text, image } => rows.push(row(RowKind::User {
+                text: text.clone(),
+                image: image.clone(),
+            })),
             EntryKind::Assistant { markdown, streaming } => {
                 let segments = split_markdown(markdown, SEGMENT_BYTES);
                 let last = segments.len() - 1;
@@ -652,29 +675,43 @@ impl<S: SessionView> HarnessShell<S> {
         let is_last = ix + 1 == self.stream.rows().len();
 
         let body = match row.kind {
-            RowKind::User { text } => div()
-                .id(("user-message", ix))
-                .px_2()
-                .py_3()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(p.border)
-                .bg(cx.theme().secondary)
-                .font_family(mono)
-                .text_xs()
-                // A click takes the message back into the composer, to go
-                // back to it and say it differently.
-                .when(rewindable, |d| {
-                    d.cursor_pointer().on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this: &mut Self, _ev: &MouseDownEvent, window, cx| {
-                            this.begin_rewind_in(key.seq, window, cx);
-                        }),
-                    )
-                })
-                .when(self.rewinding == Some(key.seq), |d| d.border_color(p.info))
-                .child(text)
-                .into_any_element(),
+            RowKind::User { text, image } => {
+                let image = image.as_deref().and_then(data_url_image_source);
+                div()
+                    .id(("user-message", ix))
+                    .px_2()
+                    .py_3()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(cx.theme().secondary)
+                    .font_family(mono)
+                    .text_xs()
+                    // A click takes the message back into the composer, to go
+                    // back to it and say it differently.
+                    .when(rewindable, |d| {
+                        d.cursor_pointer().on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this: &mut Self, _ev: &MouseDownEvent, window, cx| {
+                                this.begin_rewind_in(key.seq, window, cx);
+                            }),
+                        )
+                    })
+                    .when(self.rewinding == Some(key.seq), |d| d.border_color(p.info))
+                    .child(text)
+                    .when(image.is_some(), |d| {
+                        d.flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(
+                                img(image.unwrap())
+                                    .max_w_full()
+                                    .max_h(px(240.))
+                                    .object_fit(gpui::ObjectFit::Contain),
+                            )
+                    })
+                    .into_any_element()
+            }
             RowKind::Markdown { text, streaming } => {
                 let state = match self.stream.cells.get(&key) {
                     Some(state) => state.clone(),
@@ -1492,5 +1529,21 @@ mod tests {
         assert!(tools.iter().all(|key| state.is_expanded(*key)));
         assert!(state.toggle_tools());
         assert!(tools.iter().all(|key| !state.is_expanded(*key)));
+    }
+
+    #[test]
+    fn a_user_message_keeps_its_image_data_url_in_the_row() {
+        let rows = rows(&[Entry::user_with_image(
+            1,
+            "look at this",
+            "data:image/png;base64,AAAA",
+        )]);
+        assert!(matches!(
+            &rows[0].kind,
+            RowKind::User { text, image: Some(image) }
+                if text == "look at this" && image == "data:image/png;base64,AAAA"
+        ));
+        assert!(data_url_image_source("data:image/png;base64,AAAA").is_some());
+        assert!(data_url_image_source("not a data url").is_none());
     }
 }
