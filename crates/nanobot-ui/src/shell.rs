@@ -1067,6 +1067,16 @@ impl<S: SessionView> HarnessShell<S> {
         S::Viewport::update_scene(handle, scene);
     }
 
+    /// Read-only access to one session's viewport handle (for product-owned
+    /// view commands such as the grid/axes/visibility sync).
+    pub fn with_session_viewport<R>(
+        &self,
+        id: &SessionId,
+        f: impl FnOnce(&<S::Viewport as ViewportSlot>::Handle) -> R,
+    ) -> Option<R> {
+        self.viewports.get(id).map(f)
+    }
+
     /// The active session's scene projection; the renderer owns the default.
     pub fn viewport_projection(&self) -> Option<ViewportProjection> {
         let id = self.active_session_id()?;
