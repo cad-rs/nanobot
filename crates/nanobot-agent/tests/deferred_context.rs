@@ -1,7 +1,7 @@
 //! Tool-deferred context: a tool can ask the harness to append a user-role
-//! message (text notice, or an image attachment) after its result. The message
-//! lands in the session log and the next LLM request without breaking the
-//! tool-call / tool-result pairing.
+//! message (text notice, or one or more image attachments) after its result.
+//! The message lands in the session log and the next LLM request without
+//! breaking the tool-call / tool-result pairing.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -10,7 +10,9 @@ use futures_util::stream;
 use nanobot_agent::{Agent, DeferredContext, ToolExecutor, WriteOutcome};
 use nanobot_llm::adapter::AdapterStream;
 use nanobot_llm::{LlmAdapter, LlmRequest, LlmRuntime, StreamChunk, ToolCallDelta, DEFAULT_PROVIDER};
-use nanobot_session::{Session, SessionEvent};
+use nanobot_session::{
+    AttachmentStore, ImageSource, MemoryAttachmentStore, Session, SessionEvent,
+};
 use nanobot_tools::{AutoApprovalPolicy, ToolContract, ToolDefinition, ToolPipeline, ToolRegistry};
 
 /// Records every request the model receives, and answers the first with a
@@ -56,7 +58,7 @@ impl ToolExecutor for DeferringExecutor {
 }
 
 #[test]
-fn a_tool_can_defer_a_text_and_image_message_into_the_next_step() {
+fn deferred_text_and_multiple_images_ride_one_next_step() {
     let session = Session::new("sess-deferred");
     let model = Arc::new(RecordingModel {
         calls: AtomicUsize::new(0),
@@ -68,26 +70,34 @@ fn a_tool_can_defer_a_text_and_image_message_into_the_next_step() {
     let registry = Arc::new(ToolRegistry::new());
     let _ = registry.register(ToolDefinition {
         name: "look".to_string(),
-        description: "returns a deferred picture".to_string(),
+        description: "returns deferred pictures".to_string(),
         parameters_schema: serde_json::json!({"type": "object"}),
         requires_approval: false,
         contract: ToolContract::ReadOnly,
         validate_args: false,
     });
 
+    let store = Arc::new(MemoryAttachmentStore::new());
+    let reference = store
+        .save(b"png-bytes", "image/png", Some("view.png"))
+        .unwrap();
+    let resolved = store.url(&reference).unwrap().unwrap();
     let executor = Arc::new(DeferringExecutor {
         deferred: Mutex::new(vec![
             DeferredContext::text("receipt is stale"),
             DeferredContext::with_image("HARN view snapshot", "data:image/png;base64,AAAA"),
+            DeferredContext::with_attachment("HARN drawing", reference.clone()),
         ]),
     });
     let agent = Agent::new(session, runtime, ToolPipeline::new(registry, Arc::new(AutoApprovalPolicy)));
     agent.set_tool_executor(executor);
+    agent.set_attachment_store(store.clone());
 
     agent.followup("go");
     futures_executor::block_on(agent.run());
 
-    // The second model request carries the deferred text and image messages.
+    // The second model request carries the deferred text and every image from
+    // both deferred messages (the attachment resolved through the store).
     let requests = model.requests.lock().unwrap();
     assert_eq!(requests.len(), 2, "all deferred context rides one next step");
     let users: Vec<_> = requests[1]
@@ -98,19 +108,33 @@ fn a_tool_can_defer_a_text_and_image_message_into_the_next_step() {
     assert!(
         users.iter().any(|m| m.content.contains("receipt is stale")
             && m.content.contains("HARN view snapshot")
-            && m.image.as_deref() == Some("data:image/png;base64,AAAA")),
-        "the deferred text and image landed in one user message: {users:?}"
+            && m.content.contains("HARN drawing")
+            && m.images
+                == vec![
+                    "data:image/png;base64,AAAA".to_string(),
+                    resolved.clone(),
+                ]),
+        "the deferred text and both images landed in one user message: {users:?}"
     );
 
-    // The session log is the replay source: the image-bearing user message is
-    // persisted, not only held in the in-memory request.
-    let logged_image = agent.session().events().into_iter().any(|entry| {
-        matches!(
-            entry.event,
-            SessionEvent::UserMessage { content, image: Some(image) }
-                if content.contains("HARN view snapshot")
-                    && image == "data:image/png;base64,AAAA"
-        )
+    // The session log is the replay source: the inline image stays inline,
+    // while the durable attachment is logged by reference (no bytes bloat).
+    let logged = agent.session().events().into_iter().find_map(|entry| {
+        match entry.event {
+            SessionEvent::UserMessage { content, images, .. }
+                if content.contains("HARN drawing") =>
+            {
+                Some(images)
+            }
+            _ => None,
+        }
     });
-    assert!(logged_image, "the image message is logged as a UserMessage");
+    assert_eq!(
+        logged,
+        Some(vec![
+            ImageSource::url("data:image/png;base64,AAAA"),
+            ImageSource::attachment(reference),
+        ]),
+        "the image messages are logged on the combined UserMessage"
+    );
 }

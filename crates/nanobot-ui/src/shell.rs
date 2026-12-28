@@ -51,7 +51,7 @@ use crate::icons::{self, sized, Icon};
 use crate::layout::{Divider, Fold, Layout, LayoutState, Stacked};
 use crate::stream::StreamState;
 use crate::theme::ThemeKind;
-use crate::transcript::{Conversation, SessionBadge, Transcript, TurnPhase};
+use crate::transcript::{Conversation, SessionBadge, ToolCall, Transcript, TurnPhase};
 
 
 /// A divider drag in progress: which divider, where the pointer was when it
@@ -364,6 +364,10 @@ pub struct HarnessShell<S: SessionView> {
     transcript: Transcript,
     /// The conversation as rows of a virtualised list.
     pub(crate) stream: StreamState,
+    /// Product-registered custom bodies for tool call cards, keyed by
+    /// `ToolCall::view`. The shell keeps the card frame/header; the slot
+    /// renders the body (summary stats, images, links, ...).
+    tool_views: HashMap<String, Rc<dyn Fn(&ToolCall, &mut App) -> AnyElement>>,
     /// Sessions that finished a turn while another was on screen.
     pub(crate) unread: RefCell<HashSet<SessionId>>,
 }
@@ -467,6 +471,7 @@ impl<S: SessionView> HarnessShell<S> {
             focus_anchor: None,
             transcript: Transcript::default(),
             stream: StreamState::default(),
+            tool_views: HashMap::new(),
             unread: RefCell::new(HashSet::new()),
         };
         // The open project starts unfolded; the others wait to be asked.
@@ -935,6 +940,31 @@ impl<S: SessionView> HarnessShell<S> {
                 Rc::new(plugins_panel),
             ));
         }
+    }
+
+    /// Register a product-owned renderer for one tool card view key. When a
+    /// [`ToolCall`] carries `view = Some(key)`, the shell draws the generic
+    /// card frame and header and asks this renderer for the body element.
+    /// An unregistered key falls back to the generic card body.
+    pub fn register_tool_view<F>(&mut self, key: impl Into<String>, renderer: F)
+    where
+        F: Fn(&ToolCall, &mut App) -> AnyElement + 'static,
+    {
+        self.tool_views.insert(key.into(), Rc::new(renderer));
+    }
+
+    /// Whether a custom tool card renderer is registered under `key`.
+    pub fn has_tool_view(&self, key: &str) -> bool {
+        self.tool_views.contains_key(key)
+    }
+
+    /// The renderer registered for `key`, cloned out so rendering does not
+    /// hold a borrow on the shell.
+    pub(crate) fn tool_view(
+        &self,
+        key: &str,
+    ) -> Option<Rc<dyn Fn(&ToolCall, &mut App) -> AnyElement>> {
+        self.tool_views.get(key).cloned()
     }
 
     /// The plugin snapshot (ids + enabled state), when shared.

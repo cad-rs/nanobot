@@ -11,17 +11,19 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-/// One user-role input message: text plus an optional image.
+use nanobot_session::ImageSource;
+
+/// One user-role input message: text plus zero or more images.
 ///
 /// Used for turn-starting messages and for step-level steering/deferred
-/// messages (a tool's injected notice or image attachment).
+/// messages (a tool's injected notice or image attachment). Images are
+/// durable attachment references or inline data URLs, in order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TurnMessage {
     /// The text content.
     pub content: String,
-    /// An image as a data URL (`data:image/png;base64,...`), sent to the model
-    /// as a multi-part content block alongside the text.
-    pub image: Option<String>,
+    /// Images carried by the message, in order.
+    pub images: Vec<ImageSource>,
 }
 
 impl TurnMessage {
@@ -29,8 +31,21 @@ impl TurnMessage {
     pub fn text(content: impl Into<String>) -> Self {
         Self {
             content: content.into(),
-            image: None,
+            images: Vec::new(),
         }
+    }
+
+    /// A text message carrying images (attachment refs or inline URLs).
+    pub fn with_images(content: impl Into<String>, images: Vec<ImageSource>) -> Self {
+        Self {
+            content: content.into(),
+            images,
+        }
+    }
+
+    /// A text message carrying one inline image URL/data URL.
+    pub fn with_image(content: impl Into<String>, image: impl Into<String>) -> Self {
+        Self::with_images(content, vec![ImageSource::url(image)])
     }
 }
 
@@ -69,7 +84,7 @@ impl Inbox {
         self.push_step_message(TurnMessage::text(message));
     }
 
-    /// Push a step message carrying text and an optional image data URL.
+    /// Push a step message carrying text and images.
     pub fn push_step_message(&self, message: TurnMessage) {
         self.next_step.lock().unwrap().push_back(message);
     }
@@ -79,7 +94,7 @@ impl Inbox {
         self.next_turn.lock().unwrap().pop_front()
     }
 
-    /// Pop the next step message, if any, keeping its image.
+    /// Pop the next step message, if any, keeping its images.
     pub fn pop_step_message(&self) -> Option<TurnMessage> {
         self.next_step.lock().unwrap().pop_front()
     }
@@ -94,11 +109,8 @@ impl Inbox {
         self.pop_step_message().map(|message| message.content)
     }
 
-
     /// Check whether there are pending step messages.
     pub fn has_step(&self) -> bool {
         !self.next_step.lock().unwrap().is_empty()
     }
-
-
 }

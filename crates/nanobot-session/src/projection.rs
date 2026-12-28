@@ -18,6 +18,7 @@
 //! stays inside its context window while the log keeps every event. An entry
 //! covered by a later one is superseded and emits nothing.
 
+use crate::attachment::ImageSource;
 use crate::event::{ReasoningBlock, SessionEvent};
 use crate::session::LogEntry;
 
@@ -27,8 +28,9 @@ pub enum ProjectedMessage {
     System(String),
     User {
         content: String,
-        /// The image carried by the user message, when present.
-        image: Option<String>,
+        /// Images carried by the user message, in order. A legacy inline
+        /// `image` field is folded in first.
+        images: Vec<ImageSource>,
     },
     Assistant {
         content: String,
@@ -108,12 +110,19 @@ pub fn derive_messages(entries: &[LogEntry]) -> Vec<ProjectedMessage> {
 
         match &entry.event {
             SessionEvent::UserMessage {
-                content, image, ..
+                content,
+                images,
+                image,
             } => {
                 current_reasoning.clear();
+                let mut projected_images = Vec::new();
+                if let Some(image) = image {
+                    projected_images.push(ImageSource::Url(image.clone()));
+                }
+                projected_images.extend(images.iter().cloned());
                 messages.push(ProjectedMessage::User {
                     content: content.clone(),
-                    image: image.clone(),
+                    images: projected_images,
                 });
             }
             SessionEvent::AssistantMessage {
@@ -226,6 +235,7 @@ mod tests {
         let session = Session::new("sess-compact");
         session.append(SessionEvent::UserMessage {
             content: "old request".to_string(),
+            images: Vec::new(),
             image: None,
         });
         session.append(SessionEvent::AssistantMessage {
@@ -236,6 +246,7 @@ mod tests {
 
         session.append(SessionEvent::UserMessage {
             content: "new request".to_string(),
+            images: Vec::new(),
             image: None,
         });
         session.append(SessionEvent::CompactionEntry {
@@ -253,7 +264,7 @@ mod tests {
                 ),
                 ProjectedMessage::User {
                     content: "new request".to_string(),
-                    image: None,
+                    images: Vec::new(),
                 },
             ],
             "the covered events are replaced by the summary"
@@ -267,6 +278,7 @@ mod tests {
         let session = Session::new("sess-compact-audit");
         session.append(SessionEvent::UserMessage {
             content: "old".to_string(),
+            images: Vec::new(),
             image: None,
         });
         let covered_up_to = session.events().last().unwrap().seq;
@@ -289,6 +301,7 @@ mod tests {
         let session = Session::new("sess-compact-twice");
         session.append(SessionEvent::UserMessage {
             content: "a".to_string(),
+            images: Vec::new(),
             image: None,
         });
         session.append(SessionEvent::CompactionEntry {
@@ -316,13 +329,14 @@ mod tests {
         let session = Session::new("sess-compact-none");
         session.append(SessionEvent::UserMessage {
             content: "hi".to_string(),
+            images: Vec::new(),
             image: None,
         });
         assert_eq!(
             messages(&session),
             vec![ProjectedMessage::User {
                 content: "hi".to_string(),
-                image: None,
+                images: Vec::new(),
             }]
         );
     }

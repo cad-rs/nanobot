@@ -92,7 +92,7 @@ impl RowKey {
 pub enum RowKind {
     User {
         text: String,
-        image: Option<String>,
+        images: Vec<String>,
     },
     /// One segment of an answer.
     Markdown {
@@ -139,7 +139,7 @@ pub struct Row {
 /// Decode one `data:image/...;base64,...` URL into a gpui image source.
 /// Unknown media types or malformed payloads return `None` (the row still
 /// shows its text).
-fn data_url_image_source(data_url: &str) -> Option<ImageSource> {
+pub fn data_url_image_source(data_url: &str) -> Option<ImageSource> {
     use base64::Engine as _;
     let rest = data_url.strip_prefix("data:")?;
     let (meta, payload) = rest.split_once(',')?;
@@ -166,9 +166,9 @@ pub fn rows(entries: &[Entry]) -> Vec<Row> {
             anchor: entry.anchor.clone(),
         };
         match &entry.kind {
-            EntryKind::User { text, image } => rows.push(row(RowKind::User {
+            EntryKind::User { text, images } => rows.push(row(RowKind::User {
                 text: text.clone(),
-                image: image.clone(),
+                images: images.clone(),
             })),
             EntryKind::Assistant { markdown, streaming } => {
                 let segments = split_markdown(markdown, SEGMENT_BYTES);
@@ -675,8 +675,11 @@ impl<S: SessionView> HarnessShell<S> {
         let is_last = ix + 1 == self.stream.rows().len();
 
         let body = match row.kind {
-            RowKind::User { text, image } => {
-                let image = image.as_deref().and_then(data_url_image_source);
+            RowKind::User { text, images } => {
+                let sources: Vec<ImageSource> = images
+                    .iter()
+                    .filter_map(|image| data_url_image_source(image))
+                    .collect();
                 div()
                     .id(("user-message", ix))
                     .px_2()
@@ -699,16 +702,15 @@ impl<S: SessionView> HarnessShell<S> {
                     })
                     .when(self.rewinding == Some(key.seq), |d| d.border_color(p.info))
                     .child(text)
-                    .when(image.is_some(), |d| {
-                        d.flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(
-                                img(image.unwrap())
+                    .when(!sources.is_empty(), |d| {
+                        d.flex().flex_col().gap_2().children(sources.into_iter().map(
+                            |source| {
+                                img(source)
                                     .max_w_full()
                                     .max_h(px(240.))
-                                    .object_fit(gpui::ObjectFit::Contain),
-                            )
+                                    .object_fit(gpui::ObjectFit::Contain)
+                            },
+                        ))
                     })
                     .into_any_element()
             }
@@ -892,7 +894,15 @@ impl<S: SessionView> HarnessShell<S> {
                 let diff_text = call.diff.as_deref().unwrap_or("");
                 let (diff, added, removed) = diff_lines(diff_text);
                 let diff_hidden = if open { 0 } else { diff.len().saturating_sub(DIFF_HEAD_LINES) };
-                let has_more = hidden > 0 || diff_hidden > 0 || call.input.is_some();
+                // A product-registered view replaces the generic body; its
+                // frame and header stay shell-owned.
+                let custom_body = call
+                    .view
+                    .as_deref()
+                    .and_then(|key| self.tool_view(key))
+                    .map(|renderer| renderer(&call, cx));
+                let has_custom = custom_body.is_some();
+                let has_more = !has_custom && (hidden > 0 || diff_hidden > 0 || call.input.is_some());
                 div()
                     .mx_2()
                     .rounded(px(6.))
@@ -948,7 +958,7 @@ impl<S: SessionView> HarnessShell<S> {
                             ))
                             .child(badge(call.status.label(self.locale), color)),
                     )
-                    .when_some(call.input.clone().filter(|_| open), |d, input| {
+                    .when_some(call.input.clone().filter(|_| open && !has_custom), |d, input| {
                         d.child(
                             div()
                                 .px_2()
@@ -961,7 +971,7 @@ impl<S: SessionView> HarnessShell<S> {
                                 .child(input),
                         )
                     })
-                    .when(!diff.is_empty(), |d| {
+                    .when(!diff.is_empty() && !has_custom, |d| {
                         let shown = diff.len() - diff_hidden;
                         d.child(
                             div()
@@ -1000,7 +1010,7 @@ impl<S: SessionView> HarnessShell<S> {
                                 }),
                         )
                     })
-                    .when(!tail.is_empty(), |d| {
+                    .when(!tail.is_empty() && !has_custom, |d| {
                         d.child(
                             div()
                                 .id(("tool-output", ix))
@@ -1019,6 +1029,14 @@ impl<S: SessionView> HarnessShell<S> {
                                     )))
                                 })
                                 .child(tail),
+                        )
+                    })
+                    .when_some(custom_body, |d, body| {
+                        d.child(
+                            div()
+                                .border_t_1()
+                                .border_color(p.border)
+                                .child(body),
                         )
                     })
                     .into_any_element()
@@ -1532,18 +1550,26 @@ mod tests {
     }
 
     #[test]
-    fn a_user_message_keeps_its_image_data_url_in_the_row() {
-        let rows = rows(&[Entry::user_with_image(
+    fn a_user_message_keeps_its_image_data_urls_in_the_row() {
+        let rows = rows(&[Entry::user_with_images(
             1,
-            "look at this",
-            "data:image/png;base64,AAAA",
+            "look at these",
+            vec![
+                "data:image/png;base64,AAAA".into(),
+                "data:image/jpeg;base64,BBBB".into(),
+            ],
         )]);
         assert!(matches!(
             &rows[0].kind,
-            RowKind::User { text, image: Some(image) }
-                if text == "look at this" && image == "data:image/png;base64,AAAA"
+            RowKind::User { text, images }
+                if text == "look at these"
+                    && images == &vec![
+                        "data:image/png;base64,AAAA".to_string(),
+                        "data:image/jpeg;base64,BBBB".to_string(),
+                    ]
         ));
         assert!(data_url_image_source("data:image/png;base64,AAAA").is_some());
+        assert!(data_url_image_source("data:image/jpeg;base64,BBBB").is_some());
         assert!(data_url_image_source("not a data url").is_none());
     }
 }

@@ -74,10 +74,11 @@ pub struct Message {
     /// For [`Role::Tool`]: the call id this message answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
-    /// For [`Role::User`]: an image as a data URL (`data:image/png;base64,...`),
-    /// sent as a multi-part content block. Text-only messages carry `None`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub image: Option<String>,
+    /// For [`Role::User`]: images as URLs or data URLs
+    /// (`data:image/png;base64,...`), sent as multi-part content blocks in
+    /// order. Text-only messages carry an empty list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
 }
 
 impl Message {
@@ -89,7 +90,7 @@ impl Message {
             reasoning: Vec::new(),
             tool_calls: Vec::new(),
             tool_call_id: None,
-            image: None,
+            images: Vec::new(),
         }
     }
 
@@ -109,12 +110,23 @@ impl Message {
         Self::new(Role::User, content)
     }
 
-    /// A user message carrying an image alongside its text.
+    /// A user message carrying one image alongside its text.
     pub fn user_with_image(content: impl Into<String>, image: impl Into<String>) -> Self {
+        Self::user_with_images(content, vec![image.into()])
+    }
+
+    /// A user message carrying several images, in order.
+    pub fn user_with_images(content: impl Into<String>, images: Vec<String>) -> Self {
         Self {
-            image: Some(image.into()),
+            images,
             ..Self::new(Role::User, content)
         }
+    }
+
+    /// Add one image to a user message.
+    pub fn with_image(mut self, image: impl Into<String>) -> Self {
+        self.images.push(image.into());
+        self
     }
 
     /// A plain assistant message.
@@ -138,7 +150,7 @@ impl Message {
                 arguments: arguments.into(),
             }],
             tool_call_id: None,
-            image: None,
+            images: Vec::new(),
         }
     }
 
@@ -150,7 +162,7 @@ impl Message {
             reasoning: Vec::new(),
             tool_calls: Vec::new(),
             tool_call_id: Some(id.into()),
-            image: None,
+            images: Vec::new(),
         }
     }
 }

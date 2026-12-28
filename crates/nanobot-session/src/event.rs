@@ -13,6 +13,7 @@
 //! domain-specific rides in [`SessionEvent::Extension`], which keeps the log
 //! self-describing without making the framework know the product's nouns.
 
+use crate::attachment::ImageSource;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -83,8 +84,13 @@ pub enum SessionEvent {
     /// User input message.
     UserMessage {
         content: String,
-        /// Optional image as a data URL (`data:image/png;base64,...`), sent to
-        /// the model as a multi-part content block alongside the text.
+        /// Images carried by the message, in order: inline URL/data URL
+        /// (legacy or store-less hosts) or durable attachment references
+        /// resolved through the host's store.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<ImageSource>,
+        /// Legacy inline single image data URL from older logs. New messages
+        /// put their images in `images`; projection still folds this field in.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         image: Option<String>,
     },
@@ -217,6 +223,27 @@ pub enum SessionEvent {
 }
 
 impl SessionEvent {
+    /// A text-only user message.
+    pub fn user_message(content: impl Into<String>) -> Self {
+        SessionEvent::UserMessage {
+            content: content.into(),
+            images: Vec::new(),
+            image: None,
+        }
+    }
+
+    /// A user message carrying images (inline URLs or attachment references).
+    pub fn user_message_with_images(
+        content: impl Into<String>,
+        images: Vec<ImageSource>,
+    ) -> Self {
+        SessionEvent::UserMessage {
+            content: content.into(),
+            images,
+            image: None,
+        }
+    }
+
     /// Get the event type name as a string slice.
     pub fn type_name(&self) -> &'static str {
         match self {

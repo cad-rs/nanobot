@@ -372,6 +372,7 @@ pub struct HarnessBuilder {
     registry: Option<Arc<ToolRegistry>>,
     tool_definitions: Vec<ToolDefinition>,
     tool_executor: Option<Arc<dyn ToolExecutor>>,
+    attachment_store: Option<Arc<dyn nanobot_session::AttachmentStore>>,
     plan_verifier: Option<Arc<dyn PlanVerifier>>,
     approval_policy: Option<Arc<dyn ApprovalPolicy>>,
     persona: Option<String>,
@@ -398,6 +399,7 @@ impl HarnessBuilder {
             registry: None,
             tool_definitions: Vec::new(),
             tool_executor: None,
+            attachment_store: None,
             plan_verifier: None,
             approval_policy: None,
             persona: None,
@@ -498,6 +500,17 @@ impl HarnessBuilder {
         self
     }
 
+    /// The host's attachment store: session messages carry durable attachment
+    /// references, and the agent resolves them through this store when
+    /// projecting them into model requests.
+    pub fn with_attachment_store(
+        mut self,
+        store: Arc<dyn nanobot_session::AttachmentStore>,
+    ) -> Self {
+        self.attachment_store = Some(store);
+        self
+    }
+
     /// The plan intent grader (the product's verifier seam).
     pub fn with_plan_verifier(mut self, verifier: Arc<dyn PlanVerifier>) -> Self {
         self.plan_verifier = Some(verifier);
@@ -594,6 +607,7 @@ impl HarnessBuilder {
             registry,
             tool_definitions,
             tool_executor,
+            attachment_store,
             plan_verifier,
             approval_policy,
             persona,
@@ -767,6 +781,9 @@ impl HarnessBuilder {
 
         if let Some(executor) = tool_executor {
             agent.set_tool_executor(executor);
+        }
+        if let Some(store) = attachment_store {
+            agent.set_attachment_store(store);
         }
         if let Some(verifier) = plan_verifier {
             agent.set_plan_verifier(verifier);
@@ -1349,6 +1366,7 @@ mod tests {
                 SessionEvent::StepStart { turn: 0, step: 0 },
                 SessionEvent::UserMessage {
                     content: "build it".to_string(),
+                    images: Vec::new(),
                     image: None,
                 },
                 crashed_call("c1", "build_sfq"),

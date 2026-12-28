@@ -1,6 +1,8 @@
 //! Integration tests for harn-session: Session append, derive_messages, persistence.
 
-use nanobot_session::{ProjectedMessage, Session, SessionEvent, TurnEndReason};
+use nanobot_session::{
+    AttachmentRef, ImageSource, ProjectedMessage, Session, SessionEvent, TurnEndReason,
+};
 
 #[test]
 fn append_assigns_monotonic_seq() {
@@ -19,6 +21,7 @@ fn derive_messages_projects_model_visible() {
     let s = Session::new("test");
     s.append(SessionEvent::UserMessage {
         content: "hello".into(),
+        images: Vec::new(),
         image: None,
     });
     s.append(SessionEvent::AssistantMessage {
@@ -41,7 +44,7 @@ fn derive_messages_projects_model_visible() {
         messages[0],
         ProjectedMessage::User {
             content: "hello".into(),
-            image: None,
+            images: Vec::new(),
         }
     );
     assert_eq!(
@@ -58,10 +61,11 @@ fn derive_messages_projects_model_visible() {
 }
 
 #[test]
-fn a_user_message_with_an_image_projects_the_image() {
+fn a_legacy_inline_image_still_projects() {
     let s = Session::new("image_test");
     s.append(SessionEvent::UserMessage {
         content: "read the drawing".into(),
+        images: Vec::new(),
         image: Some("data:image/png;base64,AAAA".into()),
     });
 
@@ -70,7 +74,45 @@ fn a_user_message_with_an_image_projects_the_image() {
         messages[0],
         ProjectedMessage::User {
             content: "read the drawing".into(),
-            image: Some("data:image/png;base64,AAAA".into()),
+            images: vec![ImageSource::Url("data:image/png;base64,AAAA".into())],
+        }
+    );
+}
+
+#[test]
+fn multiple_images_and_attachment_refs_project_in_order() {
+    let s = Session::new("multi_image");
+    let reference = AttachmentRef::new("att-1", "image/png")
+        .with_name("drawing.png")
+        .with_bytes(4);
+    s.append(SessionEvent::user_message_with_images(
+        "two views",
+        vec![
+            ImageSource::url("data:image/png;base64,AAAA"),
+            ImageSource::attachment(reference.clone()),
+        ],
+    ));
+
+    // The log stores the reference as an object; the bytes stay in the store.
+    let json = serde_json::to_string(&s.events()[0].event).unwrap();
+    assert!(json.contains("\"att-1\""), "{json}");
+    assert!(json.contains("\"images\":["), "{json}");
+    let stored_only = Session::new("ref_only");
+    stored_only.append(SessionEvent::user_message_with_images(
+        "attachment only",
+        vec![ImageSource::attachment(reference.clone())],
+    ));
+    let json = serde_json::to_string(&stored_only.events()[0].event).unwrap();
+    assert!(!json.contains("base64"), "{json}");
+
+    assert_eq!(
+        s.derive_messages()[0],
+        ProjectedMessage::User {
+            content: "two views".into(),
+            images: vec![
+                ImageSource::url("data:image/png;base64,AAAA"),
+                ImageSource::attachment(reference),
+            ],
         }
     );
 }
@@ -81,6 +123,7 @@ fn truncate_to_rewinds_the_log_and_resumes_numbering() {
     s.append(SessionEvent::TurnStart { turn: 0 }); // seq 0
     s.append(SessionEvent::UserMessage {
         content: "keep me".into(),
+        images: Vec::new(),
         image: None,
     }); // seq 1
     s.append(SessionEvent::ToolCall {
@@ -143,6 +186,7 @@ fn persist_to_writes_the_log_as_it_grows() {
     session.append(SessionEvent::TurnStart { turn: 0 });
     session.append(SessionEvent::UserMessage {
         content: "hello".into(),
+        images: Vec::new(),
         image: None,
     });
 
@@ -169,6 +213,7 @@ fn a_rewind_reaches_the_file_on_the_next_append() {
     session.append(SessionEvent::TurnStart { turn: 0 });
     session.append(SessionEvent::UserMessage {
         content: "make a plate".into(),
+        images: Vec::new(),
         image: None,
     });
     session.append(SessionEvent::ToolCall {
@@ -252,6 +297,7 @@ fn persistence_roundtrip() {
     let s = Session::new("persist_test");
     s.append(SessionEvent::UserMessage {
         content: "test".into(),
+        images: Vec::new(),
         image: None,
     });
 
@@ -269,6 +315,7 @@ fn revert_records_the_rollback_on_the_log() {
     s.append(SessionEvent::TurnStart { turn: 0 }); // seq 0
     s.append(SessionEvent::UserMessage {
         content: "keep".into(),
+        images: Vec::new(),
         image: None,
     }); // seq 1
     s.append(SessionEvent::ToolCall {
@@ -322,6 +369,7 @@ fn reasoning_follows_the_response_to_its_tool_calls_and_stops_at_the_next_user()
     }];
     s.append(SessionEvent::UserMessage {
         content: "build it".into(),
+        images: Vec::new(),
         image: None,
     });
     s.append(SessionEvent::AssistantMessage {
@@ -347,6 +395,7 @@ fn reasoning_follows_the_response_to_its_tool_calls_and_stops_at_the_next_user()
     });
     s.append(SessionEvent::UserMessage {
         content: "next step".into(),
+        images: Vec::new(),
         image: None,
     });
     s.append(SessionEvent::ToolCall {

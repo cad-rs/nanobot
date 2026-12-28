@@ -797,6 +797,31 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_registered_tool_view_renders_a_custom_card_body(cx: &mut gpui::TestAppContext) {
+        use gpui::{div, ParentElement as _};
+        let (shell, live, cx) = streaming_shell(cx);
+        shell.update(cx, |shell, _| {
+            shell.register_tool_view("demo", |call, _cx| {
+                div().child(call.title.clone()).into_any_element()
+            });
+            assert!(shell.has_tool_view("demo"));
+            assert!(!shell.has_tool_view("missing"));
+        });
+        live.borrow_mut().entries = vec![Entry::tool(
+            2,
+            ToolCall::new(ToolKind::Read, "inspect", ToolStatus::Done)
+                .with_view("demo", serde_json::json!({ "solids": 1 })),
+        )];
+        redraw(&shell, cx);
+        shell.read_with(cx, |shell, _| {
+            assert!(
+                matches!(shell.stream().rows()[0].kind, RowKind::ToolCard(_)),
+                "a call with a view key is a card"
+            );
+        });
+    }
+
+    #[gpui::test]
     fn scrolling_up_holds_the_stream_still_until_the_user_goes_back(cx: &mut gpui::TestAppContext) {
         let (shell, live, cx) = streaming_shell(cx);
         let answer = paragraphs(200);

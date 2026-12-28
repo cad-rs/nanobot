@@ -32,7 +32,10 @@
 use crate::inbox::{Inbox, TurnMessage};
 use crate::plan::{Plan, PlanState};
 use nanobot_llm::{BlockAssembler, LlmRequest, LlmRuntime, Message, ToolDefinition};
-use nanobot_session::{ProjectedMessage, Session, SessionEvent, TurnEndReason, derive_messages};
+use nanobot_session::{
+    AttachmentRef, AttachmentStore, ImageSource, ProjectedMessage, Session, SessionEvent,
+    TurnEndReason, derive_messages,
+};
 use nanobot_telemetry::{NoopTelemetryContext, SpanKind, SpanOptions, TelemetryContext};
 use nanobot_tools::ToolPipeline;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -137,8 +140,9 @@ pub trait PlanVerifier: Send + Sync {
 pub struct DeferredContext {
     /// Text shown to the model and the user.
     pub content: String,
-    /// Optional image as a data URL (`data:image/png;base64,...`).
-    pub image: Option<String>,
+    /// Images carried by the message, in order: durable attachment references
+    /// (preferred, resolved through the host's store) or inline data URLs.
+    pub images: Vec<ImageSource>,
 }
 
 impl DeferredContext {
@@ -146,16 +150,26 @@ impl DeferredContext {
     pub fn text(content: impl Into<String>) -> Self {
         Self {
             content: content.into(),
-            image: None,
+            images: Vec::new(),
         }
     }
 
-    /// A deferred message carrying one image data URL.
+    /// A deferred message carrying one inline image data URL (compatibility).
     pub fn with_image(content: impl Into<String>, image: impl Into<String>) -> Self {
+        Self::with_images(content, vec![ImageSource::url(image)])
+    }
+
+    /// A deferred message carrying images (attachment refs or inline URLs).
+    pub fn with_images(content: impl Into<String>, images: Vec<ImageSource>) -> Self {
         Self {
             content: content.into(),
-            image: Some(image.into()),
+            images,
         }
+    }
+
+    /// A deferred message carrying one durable attachment reference.
+    pub fn with_attachment(content: impl Into<String>, attachment: AttachmentRef) -> Self {
+        Self::with_images(content, vec![ImageSource::Attachment(attachment)])
     }
 }
 
@@ -256,6 +270,9 @@ struct AgentInner {
     turn_counter: AtomicU32,
     state: Mutex<AgentState>,
     tool_executor: Mutex<Option<Arc<dyn ToolExecutor>>>,
+    /// The host's attachment store: user messages carrying references resolve
+    /// them into image URLs for the model through it.
+    attachment_store: Mutex<Option<Arc<dyn AttachmentStore>>>,
     current_plan: Mutex<Option<Plan>>,
     /// Document state at the moment the current plan began executing, so a
     /// rejection can roll the work back (design-harness 14.3).
@@ -542,6 +559,7 @@ impl Agent {
                 turn_counter: AtomicU32::new(0),
                 state: Mutex::new(AgentState::Idle),
                 tool_executor: Mutex::new(None),
+                attachment_store: Mutex::new(None),
                 current_plan: Mutex::new(None),
                 plan_checkpoint: Mutex::new(None),
                 plan_start_seq: Mutex::new(None),
@@ -719,6 +737,18 @@ impl Agent {
         *self.inner.tool_executor.lock().unwrap() = Some(executor);
     }
 
+    /// Inject the host's attachment store. User messages carrying durable
+    /// attachment references resolve them through it when projected into a
+    /// model request; without a store those references are skipped.
+    pub fn set_attachment_store(&self, store: Arc<dyn AttachmentStore>) {
+        *self.inner.attachment_store.lock().unwrap() = Some(store);
+    }
+
+    /// The attachment store currently injected, if any.
+    pub fn attachment_store(&self) -> Option<Arc<dyn AttachmentStore>> {
+        self.inner.attachment_store.lock().unwrap().clone()
+    }
+
     /// Get the session.
     pub fn session(&self) -> &Session {
         &self.inner.session
@@ -743,10 +773,44 @@ impl Agent {
         message: impl Into<String>,
         image: impl Into<String>,
     ) {
-        self.inner.inbox.push_turn(crate::inbox::TurnMessage {
-            content: message.into(),
-            image: Some(image.into()),
-        });
+        self.followup_with_images(message, vec![ImageSource::url(image)]);
+    }
+
+    /// Send a followup message carrying several images (attachment references
+    /// or inline URLs), which starts a new turn.
+    pub fn followup_with_images(
+        &self,
+        message: impl Into<String>,
+        images: Vec<ImageSource>,
+    ) {
+        self.inner
+            .inbox
+            .push_turn(crate::inbox::TurnMessage::with_images(message, images));
+    }
+
+    /// Resolve a projected user message's images into model-consumable URLs
+    /// through the injected attachment store.
+    fn project_user_message(&self, content: String, images: Vec<ImageSource>) -> Message {
+        let store = self.inner.attachment_store.lock().unwrap().clone();
+        let mut urls = Vec::new();
+        for image in images {
+            match image {
+                ImageSource::Url(url) => urls.push(url),
+                ImageSource::Attachment(reference) => {
+                    let Some(store) = store.as_ref() else {
+                        continue;
+                    };
+                    if let Ok(Some(url)) = store.url(&reference) {
+                        urls.push(url);
+                    }
+                }
+            }
+        }
+        if urls.is_empty() {
+            Message::user(content)
+        } else {
+            Message::user_with_images(content, urls)
+        }
     }
 
     /// Send a steering message that will inject into the current step.
@@ -1401,17 +1465,14 @@ impl Agent {
 
                 // Get next step message (steering or tool-deferred context).
                 // For the first step, use the turn message; for subsequent
-                // steps, use the queued step message or empty. Both may carry
-                // an image (a snapshot or a drawing attachment).
-                let (step_message, step_image) = if step == 0 {
-                    (message.content.clone(), message.image.clone())
+                // steps, drain the queued messages into one user turn. Every
+                // message keeps all its images, in order.
+                let (step_message, step_images) = if step == 0 {
+                    (message.content.clone(), message.images.clone())
                 } else {
-                    // Drain every queued step message into this step: notices
-                    // and steering share the user turn instead of costing one
-                    // model call each. One image rides the combined message.
                     let pending = self.inner.inbox.drain_steps();
                     let mut content = String::new();
-                    let mut image: Option<String> = None;
+                    let mut images = Vec::new();
                     for next in pending {
                         if !next.content.is_empty() {
                             if !content.is_empty() {
@@ -1419,18 +1480,18 @@ impl Agent {
                             }
                             content.push_str(&next.content);
                         }
-                        if image.is_none() {
-                            image = next.image;
-                        }
+                        images.extend(next.images);
                     }
-                    (content, image)
+                    (content, images)
                 };
 
                 // user/message
-                self.inner.session.append(SessionEvent::UserMessage {
-                    content: step_message,
-                    image: step_image,
-                });
+                self.inner
+                    .session
+                    .append(SessionEvent::user_message_with_images(
+                        step_message,
+                        step_images,
+                    ));
 
                 // Derive messages from session. Compaction runs first: the
                 // projected history is what the context window sees, and a long
@@ -1443,11 +1504,8 @@ impl Agent {
                     projected
                         .into_iter()
                         .map(|m| match m {
-                            nanobot_session::ProjectedMessage::User { content, image } => {
-                                match image {
-                                    Some(image) => Message::user_with_image(content, image),
-                                    None => Message::user(content),
-                                }
+                            nanobot_session::ProjectedMessage::User { content, images } => {
+                                self.project_user_message(content, images)
                             }
                             nanobot_session::ProjectedMessage::Assistant {
                                 content,
@@ -1714,7 +1772,7 @@ impl Agent {
                         for context in executor.take_deferred_context() {
                             self.inner.inbox.push_step_message(TurnMessage {
                                 content: context.content,
-                                image: context.image,
+                                images: context.images,
                             });
                         }
                     }

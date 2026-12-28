@@ -627,8 +627,8 @@ fn to_rig_message(
         },
         Role::User => {
             let mut content = vec![UserContent::text(message.content.clone())];
-            if let Some(image) = &message.image {
-                // The image is a data URL (or an ordinary URL): both are
+            for image in &message.images {
+                // Each image is a data URL (or an ordinary URL): both are
                 // carried as the `image_url` part the wire expects.
                 content.push(UserContent::Image(Image {
                     data: DocumentSourceKind::Url(image.clone()),
@@ -762,6 +762,35 @@ mod tests {
         assert_eq!(
             image.data,
             DocumentSourceKind::Url("data:image/png;base64,AAAA".into())
+        );
+    }
+
+    #[test]
+    fn multiple_user_images_are_carried_in_order() {
+        let (rig, _) = to_completion_request(request(vec![Message::user_with_image(
+            "two views",
+            "data:image/png;base64,AAAA",
+        )
+        .with_image("data:image/jpeg;base64,BBBB")]))
+        .expect("converted");
+
+        let RigMessage::User { content } = &*rig.chat_history[0] else {
+            panic!("expected a user message");
+        };
+        assert_eq!(content.len(), 3, "text + two image parts");
+        let UserContent::Image(first) = &content[1] else {
+            panic!("expected the first image part");
+        };
+        let UserContent::Image(second) = &content[2] else {
+            panic!("expected the second image part");
+        };
+        assert_eq!(
+            first.data,
+            DocumentSourceKind::Url("data:image/png;base64,AAAA".into())
+        );
+        assert_eq!(
+            second.data,
+            DocumentSourceKind::Url("data:image/jpeg;base64,BBBB".into())
         );
     }
 

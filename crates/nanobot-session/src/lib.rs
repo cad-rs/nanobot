@@ -35,12 +35,16 @@
 //! `Extension` unless the product registers a projector — serves UI replay
 //! and audit only.
 
+pub mod attachment;
 pub mod event;
 pub mod persistence;
 pub mod projection;
 pub mod recovery;
 pub mod session;
 
+pub use attachment::{
+    data_url, AttachmentRef, AttachmentStore, ImageSource, MemoryAttachmentStore,
+};
 pub use event::{PlanProposal, ReasoningBlock, SessionEvent, TurnEndReason, Usage};
 #[cfg(not(target_family = "wasm"))]
 pub use persistence::{load, save};

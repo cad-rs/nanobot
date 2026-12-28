@@ -86,6 +86,13 @@ pub struct ToolCall {
     /// What it changed, as a unified diff (`-` and `+` lines; `@@` hunk
     /// headers and file headers are optional).
     pub diff: Option<String>,
+    /// Optional key of a product-registered custom view for this call's card
+    /// body (registered on the shell by key). `None` uses the generic card.
+    pub view: Option<String>,
+    /// Structured result metadata handed to the custom view (and available to
+    /// the generic card). Products project it from the tool result; the shell
+    /// never interprets domain fields.
+    pub meta: Option<serde_json::Value>,
 }
 
 impl ToolCall {
@@ -97,6 +104,8 @@ impl ToolCall {
             input: None,
             output: None,
             diff: None,
+            view: None,
+            meta: None,
         }
     }
 
@@ -115,6 +124,24 @@ impl ToolCall {
         self
     }
 
+    /// Select a product-registered custom view for this call's card body and
+    /// hand it structured result metadata.
+    pub fn with_view(
+        mut self,
+        view: impl Into<String>,
+        meta: impl Into<serde_json::Value>,
+    ) -> Self {
+        self.view = Some(view.into());
+        self.meta = Some(meta.into());
+        self
+    }
+
+    /// Attach structured result metadata without changing the view selection.
+    pub fn with_meta(mut self, meta: impl Into<serde_json::Value>) -> Self {
+        self.meta = Some(meta.into());
+        self
+    }
+
     /// The density rule: a call is drawn as a card only when it needs the
     /// user's answer, changes the product's state, has a diff to show, or is
     /// producing output as
@@ -124,6 +151,7 @@ impl ToolCall {
         self.status == ToolStatus::AwaitingApproval
             || self.kind.mutates()
             || self.diff.is_some()
+            || self.view.is_some()
             || (self.status == ToolStatus::Running && self.output.is_some())
     }
 }
@@ -133,9 +161,9 @@ impl ToolCall {
 pub enum EntryKind {
     User {
         text: String,
-        /// Optional image data URL (`data:image/png;base64,...`), rendered
-        /// inline under the text.
-        image: Option<String>,
+        /// Image URLs or data URLs (`data:image/png;base64,...`), rendered
+        /// inline under the text in order.
+        images: Vec<String>,
     },
     /// An answer, in markdown. `streaming` while more is still arriving.
     Assistant {
@@ -193,20 +221,35 @@ impl Entry {
     }
 
     pub fn user(seq: u64, text: impl Into<String>) -> Self {
-        Self::new(seq, EntryKind::User { text: text.into(), image: None })
+        Self::new(
+            seq,
+            EntryKind::User {
+                text: text.into(),
+                images: Vec::new(),
+            },
+        )
     }
 
-    /// A user message carrying an image data URL (a snapshot or drawing).
+    /// A user message carrying one image data URL (a snapshot or drawing).
     pub fn user_with_image(
         seq: u64,
         text: impl Into<String>,
         image: impl Into<String>,
     ) -> Self {
+        Self::user_with_images(seq, text, vec![image.into()])
+    }
+
+    /// A user message carrying several image URLs/data URLs, in order.
+    pub fn user_with_images(
+        seq: u64,
+        text: impl Into<String>,
+        images: Vec<String>,
+    ) -> Self {
         Self::new(
             seq,
             EntryKind::User {
                 text: text.into(),
-                image: Some(image.into()),
+                images,
             },
         )
     }
@@ -477,6 +520,20 @@ mod tests {
         assert_eq!(B::of(SessionStatus::Idle, false), B::None);
         assert!(B::AwaitingUser.needs_attention() && B::Error.needs_attention());
         assert!(!B::Running.needs_attention() && !B::Unread.needs_attention());
+    }
+
+    #[test]
+    fn a_tool_call_with_a_view_key_is_a_card_with_metadata() {
+        let call = ToolCall::new(ToolKind::Read, "inspect", ToolStatus::Done).with_view(
+            "summary",
+            serde_json::json!({
+                "title": "inspect",
+                "stats": [{ "label": "solids", "value": "1" }]
+            }),
+        );
+        assert!(call.is_card(), "a custom view renders as a card");
+        assert_eq!(call.view.as_deref(), Some("summary"));
+        assert_eq!(call.meta.as_ref().unwrap()["title"], "inspect");
     }
 
     #[test]
