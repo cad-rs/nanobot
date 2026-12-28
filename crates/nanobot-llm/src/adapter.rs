@@ -167,6 +167,16 @@ impl Message {
     }
 }
 
+/// An input modality a model accepts (declared on a model route/profile).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InputModality {
+    /// Text content.
+    Text,
+    /// Image content (multi-part user messages).
+    Image,
+}
+
 /// Role of a message sender.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Role {

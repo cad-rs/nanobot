@@ -12,6 +12,7 @@
 //! to a provider under a different wire id, which is how a harness offers
 //! cost/latency tiers without naming a concrete provider model.
 
+use crate::adapter::InputModality;
 use std::collections::HashMap;
 
 /// The provider key every harness falls back to when it declares no route for
@@ -27,6 +28,9 @@ pub struct ModelRoute {
     pub provider: String,
     /// The model id the provider is asked for (the wire model).
     pub model: String,
+    /// Input modalities the model accepts. Empty means unspecified: the
+    /// framework assumes no restriction (backward compatible).
+    pub input_modalities: Vec<InputModality>,
 }
 
 impl ModelRoute {
@@ -35,7 +39,23 @@ impl ModelRoute {
         Self {
             provider: provider.into(),
             model: model.into(),
+            input_modalities: Vec::new(),
         }
+    }
+
+    /// Declare what input modalities the routed model accepts.
+    pub fn with_input_modalities(
+        mut self,
+        modalities: impl IntoIterator<Item = InputModality>,
+    ) -> Self {
+        self.input_modalities = modalities.into_iter().collect();
+        self
+    }
+
+    /// Whether the routed model accepts `modality`. An empty declaration
+    /// places no restriction.
+    pub fn supports(&self, modality: InputModality) -> bool {
+        self.input_modalities.is_empty() || self.input_modalities.contains(&modality)
     }
 }
 
@@ -64,6 +84,19 @@ impl ModelCatalog {
         model: impl Into<String>,
     ) -> Option<ModelRoute> {
         self.routes.insert(id.into(), ModelRoute::new(provider, model))
+    }
+
+    /// Declare that `id` routes to `provider` with declared input
+    /// modalities.
+    pub fn register_with_modalities(
+        &mut self,
+        id: impl Into<String>,
+        provider: impl Into<String>,
+        model: impl Into<String>,
+        input_modalities: Vec<InputModality>,
+    ) -> Option<ModelRoute> {
+        let route = ModelRoute::new(provider, model).with_input_modalities(input_modalities);
+        self.routes.insert(id.into(), route)
     }
 
     /// Look up a model id.
@@ -113,6 +146,24 @@ mod tests {
 
         assert_eq!(previous, Some(ModelRoute::new("openai", "gpt-6-mini")));
         assert_eq!(catalog.get("fast"), Some(&ModelRoute::new("anthropic", "claude-sonnet-4")));
+    }
+
+    #[test]
+    fn a_route_declares_its_input_modalities_and_empty_means_unspecified() {
+        let mut catalog = ModelCatalog::new();
+        catalog.register_with_modalities(
+            "text-only",
+            "openai",
+            "small",
+            vec![InputModality::Text],
+        );
+        catalog.register("unspecified", "openai", "legacy");
+
+        let text_only = catalog.get("text-only").unwrap();
+        assert!(text_only.supports(InputModality::Text));
+        assert!(!text_only.supports(InputModality::Image));
+        let unspecified = catalog.get("unspecified").unwrap();
+        assert!(unspecified.supports(InputModality::Image), "unset places no restriction");
     }
 
     #[test]

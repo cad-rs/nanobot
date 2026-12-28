@@ -44,6 +44,9 @@ pub(crate) struct ModelForm {
     model: Entity<InputState>,
     key: Entity<InputState>,
     key_env: Entity<InputState>,
+    /// Whether the model accepts image input (projected into its profile's
+    /// input modalities).
+    supports_images: bool,
 }
 
 impl<S: SessionView> HarnessShell<S> {
@@ -317,6 +320,10 @@ impl<S: SessionView> HarnessShell<S> {
                 "EXAMPLE_API_KEY",
                 false,
             ),
+            supports_images: profile
+                .as_ref()
+                .map(ModelProfile::supports_image)
+                .unwrap_or(true),
             editing: profile.map(|profile| profile.id),
         });
     }
@@ -331,6 +338,7 @@ impl<S: SessionView> HarnessShell<S> {
         let key_env = read(&form.key_env);
         let mut profile = ModelProfile::new(read(&form.name), read(&form.endpoint), read(&form.model));
         profile.api_key_env = (!key_env.is_empty()).then_some(key_env);
+        profile.set_supports_image(form.supports_images);
         if let Some(id) = &form.editing {
             profile.id = id.clone();
         }
@@ -362,6 +370,26 @@ impl<S: SessionView> HarnessShell<S> {
             .child(field(self.tr("model.model"), &form.model))
             .child(field(self.tr("model.key"), &form.key))
             .child(field(self.tr("model.key_env"), &form.key_env))
+            .child(
+                crate::settings_dialog::setting_row(self.tr("model.image_input"), p).child(
+                    crate::widgets::button(
+                        "harness-model-images",
+                        if form.supports_images {
+                            self.tr("model.image_yes")
+                        } else {
+                            self.tr("model.image_no")
+                        },
+                        if form.supports_images { p.accent } else { p.muted },
+                        cx,
+                        cx.listener(|this: &mut Self, _ev, _window, cx| {
+                            if let Some(form) = this.model_form.as_mut() {
+                                form.supports_images = !form.supports_images;
+                            }
+                            cx.notify();
+                        }),
+                    ),
+                ),
+            )
             .child(
                 div()
                     .text_xs()

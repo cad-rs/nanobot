@@ -1435,6 +1435,7 @@ impl Agent {
             let mut step: u32 = 0;
             let mut verify_retries: u32 = 0;
             let mut turn_reason = TurnEndReason::Completed;
+            let mut modality_noted = false;
             loop {
                 // Tool debt is evaluated per step: a step continues only if
                 // *this* step produced tool calls (or a steering message is
@@ -1464,16 +1465,22 @@ impl Agent {
                     .start_span(SpanOptions::new("agent.step", SpanKind::AgentStep));
 
                 // Get next step message (steering or tool-deferred context).
-                // For the first step, use the turn message; for subsequent
-                // steps, drain the queued messages into one user turn. Every
-                // message keeps all its images, in order.
-                let (step_message, step_images) = if step == 0 {
-                    (message.content.clone(), message.images.clone())
-                } else {
-                    let pending = self.inner.inbox.drain_steps();
-                    let mut content = String::new();
-                    let mut images = Vec::new();
-                    for next in pending {
+                // The first step starts from the turn message; every step then
+                // drains queued step messages (steering, tool-deferred context,
+                // host notices) into the same user turn. Every message keeps
+                // all its images, in order.
+                let (step_message, step_images) = {
+                    let mut content = if step == 0 {
+                        message.content.clone()
+                    } else {
+                        String::new()
+                    };
+                    let mut images = if step == 0 {
+                        message.images.clone()
+                    } else {
+                        Vec::new()
+                    };
+                    for next in self.inner.inbox.drain_steps() {
                         if !next.content.is_empty() {
                             if !content.is_empty() {
                                 content.push_str("\n\n");
@@ -1549,6 +1556,46 @@ impl Agent {
                 // request carries the wire model, which is what the provider is
                 // asked for and what `RequestHeader` records.
                 let model_id = self.model_id();
+                let llm = self.llm();
+                let mut messages = messages;
+                // Modality gate: a model whose route declares its accepted
+                // input modalities and does not include images never receives
+                // an image part. The images are omitted with an inline note
+                // (and one check result for the turn) instead of failing at
+                // the provider. An undeclared route places no restriction.
+                if !llm.supports_modality(&model_id, nanobot_llm::InputModality::Image) {
+                    let mut omitted = 0usize;
+                    for message in &mut messages {
+                        if message.images.is_empty() {
+                            continue;
+                        }
+                        let count = message.images.len();
+                        message.images.clear();
+                        omitted += count;
+                        if message.role == nanobot_llm::Role::User {
+                            message.content.push_str(&format!(
+                                "\n\n[{count} image(s) omitted: model `{model_id}` does not accept image input]"
+                            ));
+                        }
+                    }
+                    if omitted > 0 && !modality_noted {
+                        modality_noted = true;
+                        self.inner.session.append(SessionEvent::CheckResult {
+                            check_id: "model:input_modalities".to_string(),
+                            passed: false,
+                            details: format!(
+                                "model `{model_id}` does not accept image input; {omitted} image(s) omitted"
+                            ),
+                            measurements: Default::default(),
+                            scorer_version: None,
+                            payload: Some(serde_json::json!({
+                                "model": model_id,
+                                "missing": "image",
+                                "omitted": omitted,
+                            })),
+                        });
+                    }
+                }
                 let wire_model = self.wire_model();
                 let request = LlmRequest {
                     model: wire_model.clone(),
@@ -1559,7 +1606,6 @@ impl Agent {
                 };
 
                 // Stream from LLM.
-                let llm = self.llm();
                 let mut stream = llm.stream_model(&model_id, request);
                 let mut assembler = BlockAssembler::new();
                 let mut stream_error: Option<String> = None;

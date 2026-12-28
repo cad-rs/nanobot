@@ -55,6 +55,12 @@ pub struct ModelProfile {
     /// over a stored key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key_env: Option<String>,
+    /// Input modalities the model accepts. Empty means unspecified: the
+    /// framework assumes no restriction (backward compatible). A profile
+    /// declaring text only gets images omitted with a clear notice instead
+    /// of an unsupported provider request.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub input_modalities: Vec<nanobot_llm::InputModality>,
 }
 
 impl ModelProfile {
@@ -67,7 +73,29 @@ impl ModelProfile {
             endpoint: endpoint.into(),
             model: model.into(),
             api_key_env: None,
+            input_modalities: Vec::new(),
         }
+    }
+
+    /// Whether the model accepts image input (an unset declaration does).
+    pub fn supports_image(&self) -> bool {
+        self.input_modalities.is_empty()
+            || self
+                .input_modalities
+                .contains(&nanobot_llm::InputModality::Image)
+    }
+
+    /// Declare whether the model accepts image input: `false` records
+    /// text-only, `true` records text + image.
+    pub fn set_supports_image(&mut self, supports: bool) {
+        self.input_modalities = if supports {
+            vec![
+                nanobot_llm::InputModality::Text,
+                nanobot_llm::InputModality::Image,
+            ]
+        } else {
+            vec![nanobot_llm::InputModality::Text]
+        };
     }
 
     /// An id no profile had before: sessions keep ids, so a deleted profile's
@@ -264,7 +292,12 @@ pub fn register_profiles(
                 continue;
             };
             llm.register(profile.adapter_key(), std::sync::Arc::new(adapter));
-            llm.register_model(&profile.id, profile.adapter_key(), &profile.model);
+            llm.register_model_capabilities(
+                &profile.id,
+                profile.adapter_key(),
+                &profile.model,
+                profile.input_modalities.clone(),
+            );
             registered += 1;
         }
         #[cfg(not(feature = "nanobot-llm-providers"))]
@@ -345,6 +378,30 @@ mod tests {
         all.upsert(ModelProfile { id: "a".into(), ..ModelProfile::new("Renamed", "http://x", "m") });
         assert_eq!(all.profiles.len(), 2);
         assert_eq!(all.get("a").unwrap().name, "Renamed");
+    }
+
+    #[test]
+    fn input_modalities_round_trip_and_empty_means_images_are_allowed() {
+        let mut settings = Settings::in_memory();
+        let mut all = ModelProfiles::default();
+        let text_only = ModelProfile {
+            input_modalities: vec![nanobot_llm::InputModality::Text],
+            ..ModelProfile::new("Text", "http://x/v1", "t")
+        };
+        assert!(!text_only.supports_image());
+        let mut vision = ModelProfile::new("Vision", "http://x/v1", "v");
+        vision.input_modalities = vec![
+            nanobot_llm::InputModality::Text,
+            nanobot_llm::InputModality::Image,
+        ];
+        assert!(vision.supports_image());
+        let legacy = ModelProfile::new("Legacy", "http://x/v1", "l");
+        assert!(legacy.supports_image(), "unset places no restriction");
+        all.upsert(text_only);
+        all.upsert(vision);
+        all.upsert(legacy);
+        all.store(&mut settings).unwrap();
+        assert_eq!(ModelProfiles::load(&settings), all);
     }
 
     #[test]

@@ -36,7 +36,8 @@ pub mod runtime;
 pub mod scripted;
 
 pub use adapter::{
-    LlmAdapter, LlmRequest, Message, ReasoningBlock, Role, ToolCallRef, ToolDefinition, Usage,
+    InputModality, LlmAdapter, LlmRequest, Message, ReasoningBlock, Role, ToolCallRef,
+    ToolDefinition, Usage,
 };
 pub use assembler::{AssembledToolCall, BlockAssembler, ResponseBlock};
 pub use catalog::{DEFAULT_PROVIDER, ModelCatalog, ModelRoute};

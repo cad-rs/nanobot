@@ -9,7 +9,7 @@
 //! emitted through. The default records nothing, so a consumer that wants no
 //! observability pays nothing.
 
-use crate::adapter::{AdapterStream, LlmAdapter, LlmRequest};
+use crate::adapter::{AdapterStream, InputModality, LlmAdapter, LlmRequest};
 use crate::catalog::{ModelCatalog, ModelRoute, DEFAULT_PROVIDER};
 use crate::chunk::StreamChunk;
 use crate::error::LlmError;
@@ -90,6 +90,27 @@ impl LlmRuntime {
         model: impl Into<String>,
     ) -> Option<ModelRoute> {
         self.catalog.register(id, provider, model)
+    }
+
+    /// Declare that `id` routes to `provider`, carrying the model's declared
+    /// input modalities.
+    pub fn register_model_capabilities(
+        &mut self,
+        id: impl Into<String>,
+        provider: impl Into<String>,
+        model: impl Into<String>,
+        input_modalities: Vec<InputModality>,
+    ) -> Option<ModelRoute> {
+        self.catalog
+            .register_with_modalities(id, provider, model, input_modalities)
+    }
+
+    /// Whether `model_id` accepts `modality` according to its route. An
+    /// unsettled or undeclared route places no restriction.
+    pub fn supports_modality(&self, model_id: &str, modality: InputModality) -> bool {
+        self.resolve(model_id)
+            .map(|route| route.supports(modality))
+            .unwrap_or(true)
     }
 
     /// The declared model catalog.
