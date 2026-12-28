@@ -2,8 +2,8 @@
 
 use futures_util::StreamExt;
 use nanobot_llm::{
-    BlockAssembler, LlmAdapter, LlmError, LlmRequest, LlmRuntime, Message, RigAdapter,
-    RetryPolicy, Role, StreamChunk, ToolCallDelta,
+    BlockAssembler, LlmAdapter, LlmError, LlmRequest, LlmRuntime, Message, ReasoningBlock,
+    RigAdapter, RetryPolicy, Role, StreamChunk, ToolCallDelta,
 };
 
 /// A one-shot HTTP server that answers every request with `status` and `body`.
@@ -458,9 +458,8 @@ fn dotted_tool_names_and_reasoning_reach_the_provider_wire() {
         native: decoded.native.as_ref().map(|n| serde_json::to_value(n).unwrap()),
     };
     let (base_url, server) = serve_capture();
-    // rig detects DeepSeek's reasoning field from the configured base URL; a
-    // gateway URL that still names deepseek.com behaves like the real one.
-    let base_url = base_url.replacen("http://", "http://deepseek.com@", 1);
+    // A local proxy / gateway base URL hides the vendor host; the model name
+    // still selects DeepSeek's wire so reasoning_content is replayed.
     let adapter = RigAdapter::new(base_url, "key");
     let mut stream = adapter.stream(LlmRequest {
         model: "deepseek-flash".into(),
@@ -497,5 +496,108 @@ fn dotted_tool_names_and_reasoning_reach_the_provider_wire() {
     assert_eq!(
         assistant["tool_calls"][0]["function"]["name"],
         "document_verify"
+    );
+}
+
+
+/// A one-shot server that captures the raw request body before answering with
+/// an SSE completion.
+fn serve_capturing_request(
+    body: &'static str,
+) -> (
+    String,
+    std::sync::mpsc::Receiver<String>,
+    std::thread::JoinHandle<()>,
+) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut buf = Vec::new();
+        let mut header_end = None;
+        let mut content_length = 0usize;
+        let mut chunk = [0u8; 4096];
+        loop {
+            let read = stream.read(&mut chunk).unwrap_or(0);
+            if read == 0 {
+                break;
+            }
+            buf.extend_from_slice(&chunk[..read]);
+            if header_end.is_none() {
+                if let Some(position) = buf.windows(4).position(|window| window == b"\r\n\r\n") {
+                    header_end = Some(position + 4);
+                    let head = String::from_utf8_lossy(&buf[..position]);
+                    for line in head.lines() {
+                        if let Some(value) = line
+                            .to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                        {
+                            content_length = value.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+            }
+            if let Some(end) = header_end {
+                if buf.len() >= end + content_length {
+                    break;
+                }
+            }
+        }
+        let start = header_end.unwrap_or(buf.len());
+        let request_body = String::from_utf8_lossy(&buf[start..]).into_owned();
+        let _ = sender.send(request_body);
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\
+             Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = stream.write_all(response.as_bytes());
+    });
+    (format!("http://{addr}/v1/"), receiver, handle)
+}
+
+#[test]
+fn deepseek_reasoning_is_replayed_through_a_local_base_url() {
+    // A gateway/local proxy hides `deepseek.com` from the base URL. The
+    // adapter must still pick DeepSeek's wire so `reasoning_content` comes
+    // back on the assistant turn (thinking-mode APIs reject the request
+    // otherwise).
+    let (base_url, captured, server) = serve_capturing_request(
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\
+         \"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+    );
+    let adapter = RigAdapter::new(base_url, "key");
+    let mut request = request();
+    request.model = "deepseek-flash".into();
+    request.messages = vec![
+        Message::new(Role::User, "hi"),
+        Message::assistant("hello")
+            .with_reasoning(vec![ReasoningBlock::new("let me think")]),
+        Message::new(Role::User, "again"),
+    ];
+    let mut stream = adapter.stream(request);
+    block_on(async {
+        while stream.next().await.is_some() {}
+    });
+    let captured = captured
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the request body was captured");
+    server.join().ok();
+
+    let body: serde_json::Value =
+        serde_json::from_str(&captured).expect("the request body is JSON");
+    let assistant = body["messages"]
+        .as_array()
+        .expect("messages array")
+        .iter()
+        .find(|message| message["role"] == "assistant")
+        .expect("assistant message");
+    assert_eq!(
+        assistant["reasoning_content"], "let me think",
+        "thinking-mode reasoning must be replayed: {captured}"
     );
 }

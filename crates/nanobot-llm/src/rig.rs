@@ -35,6 +35,7 @@ use rig_core::message::{
     ToolName, ToolResult, ToolResultContent, UserContent,
 };
 use rig_core::providers::anthropic::{Anthropic, AnthropicConfig};
+use rig_core::providers::openai::wire::DEEPSEEK;
 use rig_core::providers::openai::{OpenAI, OpenAIConfig, Route};
 use rig_core::streaming::{
     CompletionStream, Item, Part, PartKind, Relayed, StreamEvent, StreamEvents,
@@ -50,9 +51,24 @@ use crate::retry::{RetryOn, RetryPolicy};
 /// The provider wire this adapter speaks for one endpoint.
 enum Provider {
     /// An OpenAI-compatible chat-completions endpoint.
-    OpenAiCompatible(Box<OpenAI>),
+    ///
+    /// Two wires share the same endpoint: DeepSeek models need the DeepSeek
+    /// dialect so thinking-mode `reasoning_content` is replayed on every
+    /// assistant message, even when a gateway or local proxy hides the
+    /// vendor host from the base URL.
+    OpenAiCompatible {
+        generic: Box<OpenAI>,
+        deepseek: Box<OpenAI>,
+    },
     /// An Anthropic Messages endpoint.
     Anthropic(Box<Anthropic>),
+}
+
+/// Model ids that speak DeepSeek's chat wire (and its thinking-mode replay
+/// rule), including vendor-prefixed gateway spellings.
+fn is_deepseek_model(model: &str) -> bool {
+    let name = model.rsplit('/').next().unwrap_or(model).to_ascii_lowercase();
+    name == "deepseek" || name.starts_with("deepseek-") || name.starts_with("deepseek_")
 }
 
 impl Provider {
@@ -74,9 +90,12 @@ impl Provider {
             }
         }
         match self {
-            Self::OpenAiCompatible(client) => with_timeout(client.completion(model), timeout)
-                .stream(request)
-                .map_err(Box::new),
+            Self::OpenAiCompatible { generic, deepseek } => {
+                let client = if is_deepseek_model(model) { deepseek } else { generic };
+                with_timeout(client.completion(model), timeout)
+                    .stream(request)
+                    .map_err(Box::new)
+            }
             Self::Anthropic(client) => with_timeout(client.completion(model), timeout)
                 .stream(request)
                 .map_err(Box::new),
@@ -139,11 +158,24 @@ impl RigAdapter {
     /// `/chat/completions`. Retries are off by default; [`Self::with_retry`]
     /// opts in.
     pub fn openai_compatible(base_url: impl Into<String>, api_key: impl Into<String>) -> Self {
-        let client = OpenAIConfig::new(api_key)
+        let base_url = base_url.into();
+        let api_key = api_key.into();
+        let generic = OpenAIConfig::new(api_key.clone())
+            .with_base_url(base_url.clone())
+            .with_route(Route::Chat)
+            .client();
+        // DeepSeek thinking models reject a history whose assistant turns lost
+        // `reasoning_content`. rig only infers that field from a deepseek.com
+        // host or catalog facts, so a local proxy / gateway on a generic host
+        // must select the DeepSeek dialect explicitly by model name.
+        let deepseek = OpenAIConfig::with_key(&DEEPSEEK, api_key)
             .with_base_url(base_url)
             .with_route(Route::Chat)
             .client();
-        Self::from_provider(Provider::OpenAiCompatible(Box::new(client)))
+        Self::from_provider(Provider::OpenAiCompatible {
+            generic: Box::new(generic),
+            deepseek: Box::new(deepseek),
+        })
     }
 
     /// The OpenAI-compatible adapter — the constructor the product wiring
@@ -955,6 +987,15 @@ mod tests {
         assert!(RigAdapter::for_kind("openai-compatible", "http://127.0.0.1:1/v1", "k").is_some());
         assert!(RigAdapter::for_kind("anthropic", "https://api.anthropic.com", "k").is_some());
         assert!(RigAdapter::for_kind("not-a-provider", "http://127.0.0.1:1/v1", "k").is_none());
+    }
+
+    #[test]
+    fn deepseek_models_are_detected_through_any_base_url() {
+        assert!(is_deepseek_model("deepseek-flash"));
+        assert!(is_deepseek_model("deepseek/deepseek-v4.1-flash"));
+        assert!(is_deepseek_model("DeepSeek-V4-Pro"));
+        assert!(!is_deepseek_model("gpt-6"));
+        assert!(!is_deepseek_model("anthropic/claude-sonnet-4"));
     }
 
     #[test]
