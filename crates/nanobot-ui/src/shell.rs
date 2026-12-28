@@ -202,6 +202,19 @@ type PlanDecisionCallback = Rc<dyn Fn(&SessionId, PlanDecision)>;
 type ViewportEventCallback<S> =
     Rc<dyn Fn(&mut HarnessShell<S>, &SessionId, &mut Context<HarnessShell<S>>)>;
 
+/// A product overlay over the active session's viewport: the shell places it
+/// in a full-size layer above the renderer, and the product positions its own
+/// chips, readouts or hints inside. It receives the active workspace and may
+/// read the shell's shared state (selection, locale, theme).
+pub type ViewportOverlay<S> = Rc<
+    dyn Fn(
+        &HarnessShell<S>,
+        &<S as SessionView>::Workspace,
+        &mut Window,
+        &mut Context<HarnessShell<S>>,
+    ) -> AnyElement,
+>;
+
 /// The harness shell: the session list plus the active session's workspace.
 /// A finished file picker: an open pick carries the file's bytes (already
 /// read from storage), a save pick confirms the write has completed.
@@ -231,6 +244,8 @@ pub struct HarnessShell<S: SessionView> {
     /// Polled at the top of every render so product viewport state (e.g. a
     /// picked object) can become shell selection.
     on_viewport_event: Option<ViewportEventCallback<S>>,
+    /// Product overlay drawn over the active viewport (status chips, hints).
+    viewport_overlay: Option<ViewportOverlay<S>>,
     /// The message composer. `None` in headless mode, where no window exists to
     /// host the input entity.
     pub(crate) composer: Option<Entity<TextareaState>>,
@@ -400,6 +415,7 @@ impl<S: SessionView> HarnessShell<S> {
             product_name: "harness".to_string(),
             on_session_activated: None,
             on_viewport_event: None,
+            viewport_overlay: None,
             composer: None,
             composer_has_text: false,
             on_stop: None,
@@ -669,6 +685,22 @@ impl<S: SessionView> HarnessShell<S> {
         F: Fn(&mut Self, &SessionId, &mut Context<Self>) + 'static,
     {
         self.on_viewport_event = Some(Rc::new(callback));
+    }
+
+    /// Install a product overlay layered over the active viewport. The shell
+    /// calls it during render with the active workspace; the returned element
+    /// fills the viewport and positions its own children.
+    pub fn set_viewport_overlay<F>(&mut self, overlay: F)
+    where
+        F: Fn(
+                &HarnessShell<S>,
+                &S::Workspace,
+                &mut Window,
+                &mut Context<HarnessShell<S>>,
+            ) -> AnyElement
+            + 'static,
+    {
+        self.viewport_overlay = Some(Rc::new(overlay));
     }
 
     pub fn set_on_message_sent<F>(&mut self, callback: F)
@@ -1749,21 +1781,31 @@ impl<S: SessionView> HarnessShell<S> {
 
 
 
-    fn viewport_slot(&self) -> impl IntoElement {
-        let Some(ws) = self.workspace.as_ref() else {
-            return div().size_full().into_any_element();
-        };
+    fn viewport_slot(
+        &mut self,
+        ws: &S::Workspace,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let id = ws.session_id().clone();
         let Some(handle) = self.viewports.get(&id).cloned() else {
             return div().size_full().into_any_element();
         };
+        let overlay = self
+            .viewport_overlay
+            .clone()
+            .map(|overlay| overlay(self, ws, window, cx));
         // No input listeners here: the renderer's element routes pointer and
         // wheel input itself (over a native surface GPUI's listeners never
         // see it).
         div()
             .id("harness-viewport".to_string())
+            .relative()
             .size_full()
             .child(S::Viewport::element(&handle))
+            .when_some(overlay, |d, overlay| {
+                d.child(div().absolute().inset_0().child(overlay))
+            })
             .into_any_element()
     }
 
@@ -2109,7 +2151,8 @@ impl<S: SessionView> Render for HarnessShell<S> {
                 .child(self.render_sidebar(width, cx))
                 .child(self.divider(Divider::Sidebar, cx));
         }
-        match self.workspace.as_ref() {
+        let workspace = self.workspace.clone();
+        match workspace.as_ref() {
             Some(ws) => {
                 if let Some(width) = regions.column {
                     // Alone in a stacked layout the column takes the window.
@@ -2146,7 +2189,12 @@ impl<S: SessionView> Render for HarnessShell<S> {
                             .when(regions.column.is_none(), |d| {
                                 d.child(self.viewport_return_bar(cx))
                             })
-                            .child(div().flex_1().min_h_0().child(self.viewport_slot()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .child(self.viewport_slot(ws, window, cx)),
+                            )
                             // Alone in the window, the viewport keeps a way
                             // to talk to the session under it.
                             .when(regions.column.is_none(), |d| {

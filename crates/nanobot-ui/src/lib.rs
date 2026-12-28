@@ -82,7 +82,7 @@ pub use widgets::{button, line, picker, short_hash, show, truncate, HashedRef};
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{AnyElement, IntoElement as _};
+    use gpui::{prelude::*, AnyElement, IntoElement as _};
     use gpui_gpu_view::{ViewportProjection, ViewportSlot};
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -739,6 +739,23 @@ mod tests {
         (0..count)
             .map(|ix| format!("Paragraph {ix}: the bracket keeps **4 mm** of wall here.\n\n"))
             .collect()
+    }
+
+    #[gpui::test]
+    fn a_viewport_overlay_is_drawn_for_the_active_workspace(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        let session = TestSession::new("s1");
+        let (shell, cx) = cx.add_window_view(|_, _| HarnessShell::new(one_project(vec![session])));
+        let called = Rc::new(RefCell::new(false));
+        let flag = called.clone();
+        shell.update(cx, |shell, _| {
+            shell.set_viewport_overlay(move |_shell, ws, _window, _cx| {
+                *flag.borrow_mut() = true;
+                gpui::div().child(ws.title()).into_any_element()
+            });
+        });
+        redraw(&shell, cx);
+        assert!(*called.borrow(), "the viewport overlay callback must run during render");
     }
 
     #[gpui::test]
