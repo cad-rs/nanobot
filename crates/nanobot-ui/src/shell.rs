@@ -195,6 +195,12 @@ pub(crate) type RetryCallback = Rc<dyn Fn(&SessionId, u64)>;
 
 /// A contingent-plan decision callback.
 type PlanDecisionCallback = Rc<dyn Fn(&SessionId, PlanDecision)>;
+/// A product hook polled before rendering the active session: viewport input
+/// (a click that picked an object, a hover change) may have left state in the
+/// viewport handle that the product wants to translate into shell state such
+/// as `select_entity`.
+type ViewportEventCallback<S> =
+    Rc<dyn Fn(&mut HarnessShell<S>, &SessionId, &mut Context<HarnessShell<S>>)>;
 
 /// The harness shell: the session list plus the active session's workspace.
 /// A finished file picker: an open pick carries the file's bytes (already
@@ -222,6 +228,9 @@ pub struct HarnessShell<S: SessionView> {
     /// Callback invoked when a session is activated (switched to). The app layer
     /// uses this to bind an agent to the session.
     on_session_activated: Option<SessionCallback>,
+    /// Polled at the top of every render so product viewport state (e.g. a
+    /// picked object) can become shell selection.
+    on_viewport_event: Option<ViewportEventCallback<S>>,
     /// The message composer. `None` in headless mode, where no window exists to
     /// host the input entity.
     pub(crate) composer: Option<Entity<TextareaState>>,
@@ -390,6 +399,7 @@ impl<S: SessionView> HarnessShell<S> {
             viewports: HashMap::new(),
             product_name: "harness".to_string(),
             on_session_activated: None,
+            on_viewport_event: None,
             composer: None,
             composer_has_text: false,
             on_stop: None,
@@ -649,6 +659,16 @@ impl<S: SessionView> HarnessShell<S> {
         F: Fn(&SessionId) + 'static,
     {
         self.on_session_activated = Some(Rc::new(callback));
+    }
+
+    /// Install the hook that drains product viewport interactions (a pick
+    /// click, a hover change) into shell state. The shell calls it at the top
+    /// of each render of the active session.
+    pub fn set_on_viewport_event<F>(&mut self, callback: F)
+    where
+        F: Fn(&mut Self, &SessionId, &mut Context<Self>) + 'static,
+    {
+        self.on_viewport_event = Some(Rc::new(callback));
     }
 
     pub fn set_on_message_sent<F>(&mut self, callback: F)
@@ -2041,6 +2061,11 @@ fn diagnostics_panel<S: SessionView>(
 impl<S: SessionView> Render for HarnessShell<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
+        if let Some(callback) = self.on_viewport_event.clone() {
+            if let Some(id) = self.active_session_id().cloned() {
+                callback(self, &id, cx);
+            }
+        }
         // Bring the conversation on screen up to the workspace's projection.
         let conversation = self
             .workspace
