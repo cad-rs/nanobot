@@ -324,6 +324,39 @@ impl<S: SessionView> HarnessShell<S> {
     }
 
     /// The ids of the references in the composer, in order.
+    /// Append one structured reference token to the composer (the product's
+    /// viewport selection bridge). The token becomes an atomic chip carrying
+    /// `id` and is delivered with the next submission; false when there is no
+    /// composer or the editor refused the insertion.
+    pub fn insert_reference_token(
+        &mut self,
+        id: impl Into<String>,
+        label: impl Into<String>,
+        text: impl Into<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(composer) = self.composer.clone() else {
+            return false;
+        };
+        let token = InlineToken::new(
+            gpui::SharedString::from(id.into()),
+            gpui::SharedString::from(text.into()),
+        )
+        .with_label(gpui::SharedString::from(label.into()));
+        let applied = composer.update(cx, |state, cx| {
+            let at = state.value().len();
+            state
+                .replace_range_with_token(at..at, token, window, cx)
+                .is_ok()
+        });
+        if applied {
+            self.composer_has_text = true;
+            cx.notify();
+        }
+        applied
+    }
+
     pub fn composer_tokens(&self, cx: &gpui::App) -> Vec<String> {
         self.composer
             .as_ref()

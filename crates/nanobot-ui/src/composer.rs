@@ -40,12 +40,26 @@ pub fn submit(phase: TurnPhase, immediate: bool) -> Submit {
     }
 }
 
+/// One inline reference token a submitted message carries. Generic on
+/// purpose: `id` is opaque to the shell and meaningful to the product.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ReferenceToken {
+    /// The token id the product encoded when the mention was accepted.
+    pub id: String,
+    /// Display label carried by the token chip.
+    pub label: String,
+    /// Visible text of the token (e.g. `@Body1`).
+    pub text: String,
+}
+
 /// A message held until the turn ends.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Queued {
     /// Stable for as long as the message is queued; what the UI addresses it by.
     pub id: u64,
     pub text: String,
+    /// Ordered references carried by the composer's inline tokens.
+    pub references: Vec<ReferenceToken>,
 }
 
 /// The messages a session holds for later, oldest first.
@@ -72,13 +86,23 @@ impl MessageQueue {
         self.items.is_empty()
     }
 
-    /// Adds a message at the end; returns its id.
+    /// Adds a plain message at the end; returns its id.
     pub fn push(&mut self, text: impl Into<String>) -> u64 {
+        self.push_with_references(text, &[])
+    }
+
+    /// Adds a message and its ordered reference tokens at the end.
+    pub fn push_with_references(
+        &mut self,
+        text: impl Into<String>,
+        references: &[ReferenceToken],
+    ) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
         self.items.push(Queued {
             id,
             text: text.into(),
+            references: references.to_vec(),
         });
         id
     }
@@ -86,8 +110,13 @@ impl MessageQueue {
     /// Takes a message out: to drop it, to put it back in the composer for
     /// editing, or to send it at once.
     pub fn take(&mut self, id: u64) -> Option<String> {
+        self.take_entry(id).map(|entry| entry.text)
+    }
+
+    /// Takes a queued message with its reference tokens.
+    pub fn take_entry(&mut self, id: u64) -> Option<Queued> {
         let ix = self.items.iter().position(|item| item.id == id)?;
-        Some(self.items.remove(ix).text)
+        Some(self.items.remove(ix))
     }
 
     /// Whether a message went out and the turn it starts has not been seen yet.
@@ -106,6 +135,12 @@ impl MessageQueue {
     /// for the user's answer — and neither is one that ended in an error,
     /// where the user should look before more is sent.
     pub fn next_for(&mut self, phase: TurnPhase) -> Option<String> {
+        self.next_entry_for(phase).map(|entry| entry.text)
+    }
+
+    /// Like [`Self::next_for`], retaining the message's reference tokens so
+    /// the product receives the same structured context when the queue drains.
+    pub fn next_entry_for(&mut self, phase: TurnPhase) -> Option<Queued> {
         if phase != TurnPhase::Idle {
             self.awaiting_turn = false;
             return None;
@@ -114,7 +149,7 @@ impl MessageQueue {
             return None;
         }
         self.awaiting_turn = true;
-        Some(self.items.remove(0).text)
+        Some(self.items.remove(0))
     }
 }
 

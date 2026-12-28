@@ -474,7 +474,7 @@ fn main() {
                 // What a product would forward to its agent, played out on the
                 // made-up conversations so the result shows.
                 let talks = conversations.clone();
-                shell.set_on_message_sent(move |id, text, delivery| {
+                shell.set_on_message_sent(move |id, text, _references, delivery| {
                     log::info!("message to {id} ({delivery:?}): {text}");
                     if let Some(talk) = talks.get(id.as_str()) {
                         let mut talk = talk.borrow_mut();

@@ -43,7 +43,7 @@ use crate::model::{
 };
 use crate::panels::{PanelArea, PanelDef, PanelHost};
 use crate::commands::{Candidate, Command, RewindMode};
-use crate::composer::{ApprovalDecision, Delivery, MessageQueue, PermissionMode};
+use crate::composer::{ApprovalDecision, Delivery, MessageQueue, PermissionMode, ReferenceToken};
 use crate::palette::{Completion, PaletteState};
 use crate::sidebar::Renaming;
 use crate::i18n::Locale;
@@ -167,8 +167,9 @@ pub fn init(cx: &mut App) {
 /// import, archive, fork and delete all share the shape).
 pub(crate) type SessionCallback = Rc<dyn Fn(&SessionId)>;
 
-/// The composer's submit callback.
-type MessageCallback = Rc<dyn Fn(&SessionId, &str, Delivery)>;
+/// The composer's submit callback: the session, trimmed text, ordered inline
+/// reference tokens, and how the message is delivered.
+type MessageCallback = Rc<dyn Fn(&SessionId, &str, &[ReferenceToken], Delivery)>;
 
 /// The answer to a tool call waiting for approval: the session, the call's
 /// event sequence and the decision.
@@ -199,8 +200,9 @@ type PlanDecisionCallback = Rc<dyn Fn(&SessionId, PlanDecision)>;
 /// (a click that picked an object, a hover change) may have left state in the
 /// viewport handle that the product wants to translate into shell state such
 /// as `select_entity`.
-type ViewportEventCallback<S> =
-    Rc<dyn Fn(&mut HarnessShell<S>, &SessionId, &mut Context<HarnessShell<S>>)>;
+type ViewportEventCallback<S> = Rc<
+    dyn Fn(&mut HarnessShell<S>, &SessionId, &mut Window, &mut Context<HarnessShell<S>>),
+>;
 
 /// A product overlay over the active session's viewport: the shell places it
 /// in a full-size layer above the renderer, and the product positions its own
@@ -682,7 +684,7 @@ impl<S: SessionView> HarnessShell<S> {
     /// of each render of the active session.
     pub fn set_on_viewport_event<F>(&mut self, callback: F)
     where
-        F: Fn(&mut Self, &SessionId, &mut Context<Self>) + 'static,
+        F: Fn(&mut Self, &SessionId, &mut Window, &mut Context<Self>) + 'static,
     {
         self.on_viewport_event = Some(Rc::new(callback));
     }
@@ -705,7 +707,7 @@ impl<S: SessionView> HarnessShell<S> {
 
     pub fn set_on_message_sent<F>(&mut self, callback: F)
     where
-        F: Fn(&SessionId, &str, Delivery) + 'static,
+        F: Fn(&SessionId, &str, &[ReferenceToken], Delivery) + 'static,
     {
         self.on_message_sent = Some(Rc::new(callback));
     }
@@ -2105,7 +2107,7 @@ impl<S: SessionView> Render for HarnessShell<S> {
         let p = palette(cx);
         if let Some(callback) = self.on_viewport_event.clone() {
             if let Some(id) = self.active_session_id().cloned() {
-                callback(self, &id, cx);
+                callback(self, &id, window, cx);
             }
         }
         // Bring the conversation on screen up to the workspace's projection.

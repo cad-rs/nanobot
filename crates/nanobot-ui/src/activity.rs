@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::composer::{
     pending_approval, submit, Approval, ApprovalDecision, ApprovalScope, ContextLevel, Delivery,
-    PermissionMode, Submit,
+    PermissionMode, ReferenceToken, Submit,
 };
 use crate::icons::{icon, Icon};
 use crate::model::{
@@ -57,6 +57,17 @@ impl<S: SessionView> HarnessShell<S> {
     /// running turn instead of queueing it. `None` when there is nothing to
     /// submit or no session to submit to.
     pub fn submit_message(&mut self, text: &str, immediate: bool) -> Option<Submitted> {
+        self.submit_message_with_references(text, &[], immediate)
+    }
+
+    /// [`Self::submit_message`] carrying the composer's ordered inline
+    /// reference tokens alongside the visible text.
+    pub fn submit_message_with_references(
+        &mut self,
+        text: &str,
+        references: &[ReferenceToken],
+        immediate: bool,
+    ) -> Option<Submitted> {
         let text = text.trim();
         let id = self.active_session_id()?.clone();
         if text.is_empty() {
@@ -82,19 +93,22 @@ impl<S: SessionView> HarnessShell<S> {
         }
         match submit(self.turn_phase(), immediate) {
             Submit::Queue => {
-                self.queues.entry(id).or_default().push(text);
+                self.queues
+                    .entry(id)
+                    .or_default()
+                    .push_with_references(text, references);
                 Some(Submitted::Queued)
             }
             Submit::Deliver(delivery) => {
-                self.deliver(&id, text, delivery);
+                self.deliver(&id, text, references, delivery);
                 Some(Submitted::Sent(delivery))
             }
         }
     }
 
-    fn deliver(&self, id: &SessionId, text: &str, delivery: Delivery) {
+    fn deliver(&self, id: &SessionId, text: &str, references: &[ReferenceToken], delivery: Delivery) {
         if let Some(sender) = self.on_message_sent.clone() {
-            sender(id, text, delivery);
+            sender(id, text, references, delivery);
         }
     }
 
@@ -172,14 +186,14 @@ impl<S: SessionView> HarnessShell<S> {
         let Some(id) = self.active_session_id().cloned() else {
             return false;
         };
-        let Some(text) = self.take_queued(queued) else {
+        let Some(entry) = self.queues.get_mut(&id).and_then(|queue| queue.take_entry(queued)) else {
             return false;
         };
         let delivery = match submit(self.turn_phase(), true) {
             Submit::Deliver(delivery) => delivery,
             Submit::Queue => Delivery::Steer,
         };
-        self.deliver(&id, &text, delivery);
+        self.deliver(&id, &entry.text, &entry.references, delivery);
         true
     }
 
@@ -202,9 +216,9 @@ impl<S: SessionView> HarnessShell<S> {
                     Some(SessionStatus::Error) | None => TurnPhase::Error,
                 }
             };
-            let next = self.queues.get_mut(&id).and_then(|queue| queue.next_for(phase));
-            if let Some(text) = next {
-                self.deliver(&id, &text, Delivery::Send);
+            let next = self.queues.get_mut(&id).and_then(|queue| queue.next_entry_for(phase));
+            if let Some(entry) = next {
+                self.deliver(&id, &entry.text, &entry.references, Delivery::Send);
             }
         }
         self.queues.retain(|_, queue| !queue.is_empty() || queue.is_awaiting_turn());
@@ -220,8 +234,22 @@ impl<S: SessionView> HarnessShell<S> {
         let Some(composer) = self.composer.clone() else {
             return;
         };
-        let text = composer.read(cx).value().to_string();
-        if self.submit_message(&text, immediate).is_some() {
+        let (text, references) = {
+            let state = composer.read(cx);
+            let text = state.value().to_string();
+            let references = state
+                .content()
+                .tokens()
+                .iter()
+                .map(|span| ReferenceToken {
+                    id: span.token().id().to_string(),
+                    label: span.token().label().to_string(),
+                    text: span.token().text().to_string(),
+                })
+                .collect::<Vec<_>>();
+            (text, references)
+        };
+        if self.submit_message_with_references(&text, &references, immediate).is_some() {
             composer.update(cx, |state, cx| state.set_value("", window, cx));
             self.composer_has_text = false;
             cx.notify();

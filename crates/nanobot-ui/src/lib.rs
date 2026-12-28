@@ -66,7 +66,7 @@ pub use stream::{Row, RowKey, RowKind, StreamState};
 pub use activity::{Submitted, PERMISSION_MODE_KEY};
 pub use composer::{
     Approval, ApprovalDecision, ApprovalScope, ContextLevel, Delivery, MessageQueue, PermissionMode,
-    Queued, Submit,
+    Queued, ReferenceToken, Submit,
 };
 pub use commands::{Candidate, Command, RewindMode, Selection, Trigger};
 pub use i18n::{t, t_replace, Locale};
@@ -954,7 +954,7 @@ mod tests {
         let sent: Sent = Rc::new(RefCell::new(Vec::new()));
         let mut shell = HarnessShell::new(one_project(sessions));
         let log = sent.clone();
-        shell.set_on_message_sent(move |id, text, delivery| {
+        shell.set_on_message_sent(move |id, text, _references, delivery| {
             log.borrow_mut()
                 .push((id.as_str().to_string(), text.to_string(), delivery));
         });
@@ -1413,6 +1413,93 @@ mod tests {
         redraw(&shell, cx);
         assert!(shell.read_with(cx, |shell, _| shell.completion().is_none()));
         assert_eq!(composed(&shell, cx), "cut @Body2 and @To");
+    }
+
+    #[gpui::test]
+    fn a_submitted_mention_delivers_its_token_id(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        cx.update(crate::init);
+        type SentRefs = Rc<RefCell<Vec<(String, Vec<crate::composer::ReferenceToken>)>>>;
+        let sent: SentRefs = Rc::new(RefCell::new(Vec::new()));
+        let log = sent.clone();
+        let (shell, cx) = cx.add_window_view(|window, cx| {
+            let mut shell = HarnessShell::with_composer(
+                one_project(vec![TestSession::new("s1")]),
+                Locale::En,
+                window,
+                cx,
+            );
+            shell.set_completions(candidates);
+            shell.set_on_message_sent(move |_id, text, references, _delivery| {
+                log.borrow_mut().push((text.to_string(), references.to_vec()));
+            });
+            shell
+        });
+        redraw(&shell, cx);
+        cx.simulate_keystrokes("ctrl-l");
+        redraw(&shell, cx);
+        cx.simulate_input("cut @Bo");
+        redraw(&shell, cx);
+        // First Enter accepts the completion (the token replaces @Bo); the
+        // second Enter submits the message with the token attached.
+        cx.simulate_keystrokes("enter");
+        redraw(&shell, cx);
+        assert_eq!(composed(&shell, cx), "cut @Body1");
+        cx.simulate_keystrokes("enter");
+        redraw(&shell, cx);
+        assert_eq!(composed(&shell, cx), "", "the composer clears after submit");
+        let sent = sent.borrow();
+        assert_eq!(sent.len(), 1, "one submission: {sent:?}");
+        assert_eq!(sent[0].0, "cut @Body1", "text keeps the visible label");
+        assert_eq!(sent[0].1.len(), 1, "one structured reference travels with it");
+        assert_eq!(sent[0].1[0].id, "feature:body1");
+        assert_eq!(sent[0].1[0].label, "Body1");
+        assert_eq!(sent[0].1[0].text, "@Body1");
+    }
+
+    #[gpui::test]
+    fn a_programmatic_reference_token_is_submitted(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+        cx.update(crate::init);
+        type SentRefs = Rc<RefCell<Vec<(String, Vec<crate::composer::ReferenceToken>)>>>;
+        let sent: SentRefs = Rc::new(RefCell::new(Vec::new()));
+        let log = sent.clone();
+        let (shell, cx) = cx.add_window_view(|window, cx| {
+            let mut shell = HarnessShell::with_composer(
+                one_project(vec![TestSession::new("s1")]),
+                Locale::En,
+                window,
+                cx,
+            );
+            shell.set_on_message_sent(move |_id, text, references, _delivery| {
+                log.borrow_mut().push((text.to_string(), references.to_vec()));
+            });
+            shell
+        });
+        redraw(&shell, cx);
+        cx.simulate_keystrokes("ctrl-l");
+        redraw(&shell, cx);
+        shell.update_in(cx, |shell, window, cx| {
+            assert!(shell.insert_reference_token(
+                "cad:face:1",
+                "Plate · face 2",
+                "@Plate · face 2",
+                window,
+                cx,
+            ));
+        });
+        redraw(&shell, cx);
+        assert_eq!(composed(&shell, cx), "@Plate · face 2");
+        cx.simulate_keystrokes("enter");
+        redraw(&shell, cx);
+        assert_eq!(composed(&shell, cx), "", "the composer clears after submit");
+        let sent = sent.borrow();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0].0, "@Plate · face 2");
+        assert_eq!(sent[0].1.len(), 1);
+        assert_eq!(sent[0].1[0].id, "cad:face:1");
+        assert_eq!(sent[0].1[0].label, "Plate · face 2");
+        assert_eq!(sent[0].1[0].text, "@Plate · face 2");
     }
 
     #[gpui::test]
