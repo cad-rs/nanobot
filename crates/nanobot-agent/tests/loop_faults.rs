@@ -411,3 +411,53 @@ fn a_provider_failure_is_recorded_not_swallowed() {
         "the turn ends with Error, not Completed"
     );
 }
+
+
+struct RefusingExecutor;
+
+impl ToolExecutor for RefusingExecutor {
+    fn execute(&self, _name: &str, _arguments: &serde_json::Value) -> String {
+        r#"{"ok":false,"error":{"code":"rejected_by_user","detail":"not now"}}"#.to_string()
+    }
+
+    fn apply(&self, name: &str, arguments: &serde_json::Value) -> WriteOutcome {
+        WriteOutcome {
+            reply: self.execute(name, arguments),
+            accepted: false,
+            checks: Vec::new(),
+        }
+    }
+}
+
+#[test]
+fn a_refusal_without_gate_checks_keeps_the_executors_own_error_reply() {
+    let mut llm = LlmRuntime::new();
+    llm.register("default", Scripted::new(Behavior::ToolCall("noop".to_string())));
+    let registry = Arc::new(ToolRegistry::new());
+    let _ = registry.register(ToolDefinition {
+        name: "noop".to_string(),
+        description: "does nothing".to_string(),
+        parameters_schema: serde_json::json!({"type": "object"}),
+        requires_approval: false,
+        contract: nanobot_tools::ToolContract::ReadOnly,
+        validate_args: false,
+    });
+    let agent = Agent::new(
+        Session::new("sess-refusing"),
+        llm,
+        ToolPipeline::new(registry, Arc::new(nanobot_tools::AutoApprovalPolicy)),
+    );
+    agent.set_tool_executor(Arc::new(RefusingExecutor));
+    run_turn(&agent);
+
+    let events = events(&agent);
+    let result = events.iter().find_map(|e| match e {
+        SessionEvent::ToolResult { success, output, .. } if !success => Some(output.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        result.as_deref(),
+        Some(r#"{"ok":false,"error":{"code":"rejected_by_user","detail":"not now"}}"#),
+        "the executor's structured refusal is what the model reads"
+    );
+}

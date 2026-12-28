@@ -1084,17 +1084,25 @@ impl Agent {
                 ),
             }
         } else {
-            // The write was rolled back; tell the model why.
             let failures: Vec<String> = outcome
                 .failures()
                 .map(|f| format!("{}: {}", f.invariant, f.detail))
                 .collect();
-            let detail = failures.join("; ");
-            let output = serde_json::json!({
-                "ok": false,
-                "error": { "code": "write_rejected", "detail": detail }
-            })
-            .to_string();
+            let output = if failures.is_empty() {
+                // The executor refused the call without recording a gate
+                // invariant (a tool error or a human rejection): its own
+                // structured reply is the model-visible explanation and must
+                // not be overwritten with an empty write_rejected.
+                outcome.reply.clone()
+            } else {
+                // The write was rolled back; tell the model why.
+                let detail = failures.join("; ");
+                serde_json::json!({
+                    "ok": false,
+                    "error": { "code": "write_rejected", "detail": detail }
+                })
+                .to_string()
+            };
             (output, outcome.summary())
         };
         self.inner.session.append(SessionEvent::ToolResult {
