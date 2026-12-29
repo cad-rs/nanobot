@@ -9,7 +9,7 @@ description = "nanobot Rhai script-plugin host: a plugin.toml manifest and a Rha
 # The shared plugin host (manifest, Rhai engines, loading pipeline), consumed
 # through product-kit like the rest of the shared infrastructure. This crate is
 # the framework-facing name the shell already consumes.
-plugin-host = { path = "../../../product-kit/crates/plugin-host" }
+plugin-host = { path = "../../product-kit/crates/plugin-host" }
 
 [dev-dependencies]
 # The license-gate test wires the real ed25519 verifier.

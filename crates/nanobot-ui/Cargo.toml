@@ -7,13 +7,11 @@ description = "nanobot gpui workbench shell: session list, session workspace, co
 
 [dependencies]
 # The product-infrastructure kit (storage providers, the in-app file
-# picker state, OPFS): shared with the workbench framework, own submodule
-# at the rcad-pro root (see product-kit/README.md). The path leaves this
-# repo on purpose - the kit's home is the sibling checkout.
-product-kit = { path = "../../../product-kit" }
+# picker state, OPFS): a submodule of this repository (product-kit/).
+product-kit = { path = "../../product-kit" }
 # The shared GPU render slot (device, per-platform presenters, input routing),
 # consumed through product-kit like the rest of the shared infrastructure.
-gpui-gpu-view = { path = "../../../product-kit/crates/gpui-gpu-view" }
+gpui-gpu-view = { path = "../../product-kit/crates/gpui-gpu-view" }
 gpui = { workspace = true }
 gpui-component = { workspace = true }
 # Declarative UiNode trees for script panels (mounted by the panel host).

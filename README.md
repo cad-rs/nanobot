@@ -46,8 +46,8 @@ crates/
 
 The wgpu↔gpui render slot (process-wide shared device, per-platform
 presentation, input routing, the `ViewportSlot` contract) is the shared
-`gpui-gpu-view` crate in the sibling `product-kit` checkout, consumed through
-a path dependency — the same slot the workbench framework uses.
+`gpui-gpu-view` crate in the `product-kit` submodule, consumed through a path
+dependency — the same slot the workbench framework uses.
 
 The kernel crates are **GUI-free**: no `gpui`, no `wgpu`, no `rcad-*`, no `harn-*`.
 That is enforced by `tools/nanobot-vendor-check.py` in rcad-pro (design §3.2),

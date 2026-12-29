@@ -15,7 +15,7 @@ thiserror = { workspace = true }
 base64 = "0.22"
 web-time = "1"
 # Shared product infrastructure (atomic whole-file writes).
-product-kit = { path = "../../../product-kit" }
+product-kit = { path = "../../product-kit" }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 js-sys = "0.3"
