@@ -19,7 +19,7 @@ members = [
 # .vendor holds the gpui-pre re-export shims and the patched gpui-rhai that the
 # [patch.crates-io] table at the end of this file points at; without the
 # exclusion cargo would absorb them as members of THIS workspace.
-exclude = [".vendor", "product-kit"]
+exclude = [".vendor"]
 
 [workspace.package]
 version = "0.1.0"
