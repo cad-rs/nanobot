@@ -44,9 +44,9 @@ nanobot-ui = { path = "crates/nanobot-ui", version = "0.1.0" }
 
 # product-kit is an independent repo (enterprise extensions), consumed as a
 # Cargo git dependency shared by the framework crates.
-product-kit = { git = "https://github.com/cad-rs/product-kit.git", rev = "4611ba4f3f550e6508c10fabb059f5ab96e1d82a" }
-gpui-gpu-view = { git = "https://github.com/cad-rs/product-kit.git", rev = "4611ba4f3f550e6508c10fabb059f5ab96e1d82a" }
-plugin-host = { git = "https://github.com/cad-rs/product-kit.git", rev = "4611ba4f3f550e6508c10fabb059f5ab96e1d82a" }
+product-kit = { git = "https://github.com/cad-rs/product-kit.git", rev = "473d6407c43a1cef62ad6dd608384da3a289ce3a" }
+gpui-gpu-view = { git = "https://github.com/cad-rs/product-kit.git", rev = "473d6407c43a1cef62ad6dd608384da3a289ce3a" }
+plugin-host = { git = "https://github.com/cad-rs/product-kit.git", rev = "473d6407c43a1cef62ad6dd608384da3a289ce3a" }
 
 # Common
 serde = { version = "1", features = ["derive"] }
