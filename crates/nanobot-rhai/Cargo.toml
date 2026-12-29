@@ -9,7 +9,7 @@ description = "nanobot Rhai script-plugin host: a plugin.toml manifest and a Rha
 # The shared plugin host (manifest, Rhai engines, loading pipeline), consumed
 # through product-kit like the rest of the shared infrastructure. This crate is
 # the framework-facing name the shell already consumes.
-plugin-host = { git = "https://github.com/cad-rs/product-kit.git", rev = "4611ba4f3f550e6508c10fabb059f5ab96e1d82a" }
+plugin-host = { workspace = true }
 
 [dev-dependencies]
 # The license-gate test wires the real ed25519 verifier.
