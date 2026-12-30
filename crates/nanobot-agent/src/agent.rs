@@ -1410,8 +1410,12 @@ impl Agent {
     /// steering (next-step message in the inbox). Otherwise the turn ends.
     pub async fn run(&self) {
         loop {
-            // Check cancellation.
+            // Check cancellation. A cancellation applies to the run that
+            // observed it; consume it before returning so a later turn (a
+            // retry, or the next user message) can run instead of wedging the
+            // agent in the cancelled state forever.
             if *self.inner.state.lock().unwrap() == AgentState::Cancelled {
+                *self.inner.state.lock().unwrap() = AgentState::Idle;
                 return;
             }
 
@@ -1457,6 +1461,7 @@ impl Agent {
                         turn,
                         reason: TurnEndReason::Cancelled,
                     });
+                    *self.inner.state.lock().unwrap() = AgentState::Idle;
                     return;
                 }
 
@@ -1626,6 +1631,7 @@ impl Agent {
                             turn,
                             reason: TurnEndReason::Cancelled,
                         });
+                        *self.inner.state.lock().unwrap() = AgentState::Idle;
                         return;
                     }
 

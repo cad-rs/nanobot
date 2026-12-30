@@ -204,6 +204,24 @@ fn cancelling_before_a_turn_leaves_no_trace() {
 }
 
 #[test]
+fn a_cancelled_run_does_not_wedge_the_agent() {
+    let h = harness(Behavior::Text, Arc::new(nanobot_tools::AutoApprovalPolicy), None);
+    h.agent.cancel();
+    futures_executor::block_on(h.agent.run());
+    assert_eq!(
+        h.agent.state(),
+        nanobot_agent::AgentState::Idle,
+        "the cancellation is consumed when the run returns"
+    );
+    run_turn(&h.agent);
+    assert_eq!(
+        count(&events(&h.agent), |e| matches!(e, SessionEvent::TurnStart { .. })),
+        1,
+        "a later turn runs after the cancelled run returned"
+    );
+}
+
+#[test]
 fn a_cancelled_turn_ends_with_the_cancelled_marker_and_stops() {
     let (mut tx, rx) = futures_channel::mpsc::channel::<()>(1);
     let h = harness(
