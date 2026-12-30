@@ -31,7 +31,9 @@
 
 use crate::inbox::{Inbox, TurnMessage};
 use crate::plan::{Plan, PlanState};
-use nanobot_llm::{BlockAssembler, LlmRequest, LlmRuntime, Message, ToolDefinition};
+use nanobot_llm::{
+    BlockAssembler, LlmRequest, LlmRuntime, Message, ToolCallRef, ToolDefinition,
+};
 use nanobot_session::{
     AttachmentRef, AttachmentStore, ImageSource, ProjectedMessage, Session, SessionEvent,
     TurnEndReason, derive_messages,
@@ -436,6 +438,39 @@ fn to_session_reasoning(blocks: &[nanobot_llm::ReasoningBlock]) -> Vec<nanobot_s
         .collect()
 }
 
+/// Fold consecutive tool calls and their results into an assistant message.
+/// One provider response's calls are logged interleaved with their results;
+/// collecting them here preserves the call order and lets them travel as one
+/// assistant turn with the reasoning attached once.
+fn drain_tool_run(
+    iter: &mut std::iter::Peekable<std::vec::IntoIter<ProjectedMessage>>,
+    assistant: &mut Message,
+    results: &mut Vec<Message>,
+) {
+    while let Some(next) = iter.peek() {
+        match next {
+            ProjectedMessage::ToolCall {
+                id,
+                name,
+                arguments,
+                ..
+            } => {
+                assistant.tool_calls.push(ToolCallRef {
+                    id: id.clone(),
+                    name: name.clone(),
+                    arguments: arguments.to_string(),
+                });
+                iter.next();
+            }
+            ProjectedMessage::ToolResult { id, output, .. } => {
+                results.push(Message::tool_result(id.clone(), output.clone()));
+                iter.next();
+            }
+            _ => break,
+        }
+    }
+}
+
 /// Convert the wire accounting type into the session's.
 ///
 /// The two types are separate on purpose: `nanobot-llm` owns the provider
@@ -811,6 +846,63 @@ impl Agent {
         } else {
             Message::user_with_images(content, urls)
         }
+    }
+
+    /// Convert projected session history into provider messages.
+    ///
+    /// The session projection emits one `ToolCall` entry per call, carrying
+    /// the response's reasoning on each, so UI and tests can read calls
+    /// individually. The provider wire expects one assistant message holding
+    /// all calls of a response, its reasoning replayed once, followed by the
+    /// results. Coalesce each assistant/tool run so parallel calls stay
+    /// parallel and reasoning is not duplicated per call.
+    fn project_llm_messages(&self, projected: Vec<ProjectedMessage>) -> Vec<Message> {
+        let mut messages = Vec::new();
+        let mut iter = projected.into_iter().peekable();
+        while let Some(message) = iter.next() {
+            match message {
+                ProjectedMessage::User { content, images } => {
+                    messages.push(self.project_user_message(content, images));
+                }
+                ProjectedMessage::System(content) => messages.push(Message::system(content)),
+                ProjectedMessage::Assistant { content, reasoning } => {
+                    let mut assistant = Message::assistant(content)
+                        .with_reasoning(to_llm_reasoning(&reasoning));
+                    if matches!(iter.peek(), Some(ProjectedMessage::ToolCall { .. })) {
+                        let mut results = Vec::new();
+                        drain_tool_run(&mut iter, &mut assistant, &mut results);
+                        messages.push(assistant);
+                        messages.extend(results);
+                    } else {
+                        messages.push(assistant);
+                    }
+                }
+                ProjectedMessage::ToolCall {
+                    id,
+                    name,
+                    arguments,
+                    reasoning,
+                } => {
+                    // A reasoning-only response has no projected Assistant
+                    // entry; its reasoning rides the first call.
+                    let mut assistant = Message::assistant("")
+                        .with_reasoning(to_llm_reasoning(&reasoning));
+                    assistant.tool_calls.push(ToolCallRef {
+                        id,
+                        name,
+                        arguments: arguments.to_string(),
+                    });
+                    let mut results = Vec::new();
+                    drain_tool_run(&mut iter, &mut assistant, &mut results);
+                    messages.push(assistant);
+                    messages.extend(results);
+                }
+                ProjectedMessage::ToolResult { id, output, .. } => {
+                    messages.push(Message::tool_result(id, output));
+                }
+            }
+        }
+        messages
     }
 
     /// Send a steering message that will inject into the current step.
@@ -1520,36 +1612,7 @@ impl Agent {
                 self.compact_history().await;
                 let projected = self.inner.session.derive_messages();
                 let mut messages: Vec<Message> = vec![Message::system(system_prompt.clone())];
-                messages.extend(
-                    projected
-                        .into_iter()
-                        .map(|m| match m {
-                            nanobot_session::ProjectedMessage::User { content, images } => {
-                                self.project_user_message(content, images)
-                            }
-                            nanobot_session::ProjectedMessage::Assistant {
-                                content,
-                                reasoning,
-                            } => Message::assistant(content)
-                                .with_reasoning(to_llm_reasoning(&reasoning)),
-                            nanobot_session::ProjectedMessage::System(content) => {
-                                Message::system(content)
-                            }
-                            // The call and its result must both reach the model, or
-                            // it cannot act on what a tool returned.
-                            nanobot_session::ProjectedMessage::ToolCall {
-                                id,
-                                name,
-                                arguments,
-                                reasoning,
-                            } => Message::tool_call(id, name, arguments.to_string())
-                                .with_reasoning(to_llm_reasoning(&reasoning)),
-                            nanobot_session::ProjectedMessage::ToolResult { id, output, .. } => {
-                                Message::tool_result(id, output)
-                            }
-                        })
-                        .collect::<Vec<Message>>(),
-                );
+                messages.extend(self.project_llm_messages(projected));
 
                 // Build tool definitions.
                 let tool_defs: Vec<ToolDefinition> = self
