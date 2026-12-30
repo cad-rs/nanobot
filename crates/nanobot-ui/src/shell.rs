@@ -178,6 +178,12 @@ type ApprovalCallback = Rc<dyn Fn(&SessionId, u64, ApprovalDecision)>;
 /// Told when the user turns the permission dial.
 type PermissionModeCallback = Rc<dyn Fn(PermissionMode)>;
 
+/// A product callback for creating a new project: the shell hands over itself,
+/// the window and the context so the product can install the new project's
+/// store (and re-present its first session) immediately.
+type NewProjectCallback<S> =
+    Rc<dyn Fn(&mut HarnessShell<S>, &mut Window, &mut Context<HarnessShell<S>>)>;
+
 /// A command of the product's in the palette, with what running it does.
 type ProductCommand = (Command, Rc<dyn Fn()>);
 
@@ -276,6 +282,10 @@ pub struct HarnessShell<S: SessionView> {
     pub(crate) palette: Option<PaletteState>,
     pub(crate) product_commands: Vec<ProductCommand>,
     pub(crate) on_new_session: Option<Rc<dyn Fn()>>,
+    /// What creating a new project does, when the product offers it.
+    pub(crate) on_new_project: Option<NewProjectCallback<S>>,
+    /// The word the header button uses for creating a project.
+    pub(crate) new_project_label: String,
     /// A command asked for the theme to flip; done where a window is to hand.
     /// The composer's candidate list and where its rows come from.
     pub(crate) completion_source: Option<CompletionSource>,
@@ -432,6 +442,8 @@ impl<S: SessionView> HarnessShell<S> {
             palette: None,
             product_commands: Vec::new(),
             on_new_session: None,
+            on_new_project: None,
+            new_project_label: crate::i18n::t(Locale::default(), "shell.new_project").to_string(),
             completion_source: None,
             completion: None,
             rewinding: None,
@@ -677,6 +689,20 @@ impl<S: SessionView> HarnessShell<S> {
         F: Fn(&SessionId) + 'static,
     {
         self.on_session_activated = Some(Rc::new(callback));
+    }
+
+    /// What the header's new-project button does. The shell hands over itself
+    /// so the product can install the new project's store right away.
+    pub fn set_on_new_project<F>(&mut self, callback: F)
+    where
+        F: Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    {
+        self.on_new_project = Some(Rc::new(callback));
+    }
+
+    /// The word the header's new-project button shows.
+    pub fn set_new_project_label(&mut self, label: impl Into<String>) {
+        self.new_project_label = label.into();
     }
 
     /// Install the hook that drains product viewport interactions (a pick
@@ -1109,6 +1135,68 @@ impl<S: SessionView> HarnessShell<S> {
             self.unread.borrow_mut().insert(id.clone());
         }
         self.store.borrow_mut().update_session_content(id, session)
+    }
+
+    /// Adds a session to the open project (or replaces one with the same id).
+    /// A project with no session yet presents it immediately.
+    pub fn insert_session(&mut self, session: S) -> bool {
+        let id = session.id().clone();
+        if !self.store.borrow_mut().insert_session(session) {
+            return false;
+        }
+        if self.workspace.is_none() {
+            self.present(&id);
+        }
+        true
+    }
+
+    /// Mutates one session of the open project in place. The active workspace
+    /// is rebuilt when the changed session is the one on screen.
+    pub fn update_session<F>(&mut self, id: &SessionId, update: F) -> bool
+    where
+        F: FnOnce(&mut S),
+    {
+        let active = self.active_session_id() == Some(id);
+        if !self.store.borrow_mut().update_session(id, update) {
+            return false;
+        }
+        if active {
+            self.refresh_workspace();
+        }
+        true
+    }
+
+    /// Replaces the entire store (switching to a newly created project): the
+    /// active workspace, per-session viewports and transient state belong to
+    /// the old project and are dropped; the new project's session index is
+    /// presented and activated.
+    pub fn replace_store(&mut self, store: SessionStore<S>) -> bool {
+        self.store.replace(store);
+        self.workspace = None;
+        self.viewports.clear();
+        self.unread.borrow_mut().clear();
+        self.queues.clear();
+        self.selected_entity = None;
+        self.selected_block = None;
+        self.expanded_projects.clear();
+        self.earlier_expanded.clear();
+        self.sidebar_selected = None;
+        self.sidebar_query.clear();
+        let open = self.store.borrow().open_project_id().clone();
+        self.expanded_projects.insert(open);
+        let session_id = self
+            .store
+            .borrow()
+            .open_project()
+            .session_index
+            .clone();
+        if let Some(session_id) = session_id {
+            if self.store.borrow().session(&session_id).is_some() {
+                return self.present(&session_id);
+            }
+        }
+        self.show_conversation(Conversation::default());
+        true
     }
 
     /// The mark `session` carries in the sidebar.
@@ -1595,6 +1683,31 @@ impl<S: SessionView> HarnessShell<S> {
             .border_color(p.border)
             .child(div().font_semibold().child(self.product_name.clone()))
             .child(div().text_sm().text_color(p.muted).child(project))
+            .when(self.on_new_project.is_some(), |d| {
+                let label = self.new_project_label.clone();
+                d.child(
+                    div()
+                        .id("harness-new-project")
+                        .text_xs()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(p.border)
+                        .text_color(p.muted)
+                        .cursor_pointer()
+                        .child(label)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this: &mut Self, _ev: &MouseDownEvent, window, cx| {
+                                if let Some(callback) = this.on_new_project.clone() {
+                                    callback(this, window, cx);
+                                    cx.notify();
+                                }
+                            }),
+                        ),
+                )
+            })
             .child(div().flex_1())
             .child(self.session_buttons(cx))
             .when(has_dock && fold != Fold::Stacked, |d| {
@@ -1849,6 +1962,29 @@ impl<S: SessionView> HarnessShell<S> {
                     .text_color(p.muted)
                     .child(self.tr("shell.sessions_note")),
             )
+            .when_some(self.on_new_project.clone(), |d, _callback| {
+                d.child(
+                    div()
+                        .id("harness-empty-new-project")
+                        .text_sm()
+                        .px_3()
+                        .py_1()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(p.border)
+                        .cursor_pointer()
+                        .child(self.new_project_label.clone())
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this: &mut Self, _ev: &MouseDownEvent, window, cx| {
+                                if let Some(callback) = this.on_new_project.clone() {
+                                    callback(this, window, cx);
+                                    cx.notify();
+                                }
+                            }),
+                        ),
+                )
+            })
     }
 
     /// Renders one dock region: every registered panel of that area, stacked.
@@ -1865,12 +2001,24 @@ impl<S: SessionView> HarnessShell<S> {
         if panels.is_empty() {
             return div().into_any_element();
         }
+        let dock_id = match area {
+            PanelArea::Left => "harness-dock-left",
+            PanelArea::Right => "harness-dock-right",
+            PanelArea::Bottom => "harness-dock-bottom",
+            PanelArea::Top => "harness-dock-top",
+        };
+        // Side docks can hold more panels than fit on screen (the product
+        // grows panels over time); scroll them instead of clipping the tail.
+        // The top/bottom docks keep their natural height in the root column.
+        let side_dock = matches!(area, PanelArea::Left | PanelArea::Right);
         let mut column = div()
+            .id(dock_id)
             .flex()
             .flex_col()
             .gap_1()
             .p_1()
-            .overflow_hidden();
+            .when(side_dock, |d| d.h_full().min_h_0().overflow_y_scroll())
+            .when(!side_dock, |d| d.overflow_hidden());
         for panel in panels {
             let body = match &panel.source {
                 crate::panels::PanelSource::Product(_) => {

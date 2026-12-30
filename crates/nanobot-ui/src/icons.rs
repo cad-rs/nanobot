@@ -4,7 +4,8 @@
 //! Every icon the shell shows goes through [`Icon`], so replacing the artwork
 //! is replacing files: keep the file names, a 16×16 view box and
 //! `currentColor`, and nothing else has to change. The files shipped now are
-//! placeholders.
+//! Lucide icons (ISC, see `assets/icons/LICENSE-lucide.txt`), scaled into the
+//! shell's 16×16 box.
 //!
 //! The files are compiled into the crate and served by [`Assets`]. gpui loads
 //! SVGs through the application's asset source, so the product registers it at

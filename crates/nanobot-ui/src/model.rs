@@ -452,6 +452,45 @@ impl<S: SessionView> SessionStore<S> {
         true
     }
 
+    /// Adds a session to the open project (replacing one with the same id when
+    /// present) and makes it the session index when the project names none.
+    /// False when the id is empty.
+    pub fn insert_session(&mut self, session: S) -> bool {
+        if session.id().as_str().trim().is_empty() {
+            return false;
+        }
+        let id = session.id().clone();
+        let open = self.open.clone();
+        let Some(project) = self.projects.iter_mut().find(|p| p.id == open) else {
+            return false;
+        };
+        match project.sessions.iter_mut().find(|s| s.id() == &id) {
+            Some(existing) => *existing = session,
+            None => project.sessions.push(session),
+        }
+        if project.session_index.is_none() {
+            project.session_index = Some(id);
+        }
+        true
+    }
+
+    /// Mutates one session of the open project in place. False when `id` is
+    /// not a session of the open project.
+    pub fn update_session<F>(&mut self, id: &SessionId, update: F) -> bool
+    where
+        F: FnOnce(&mut S),
+    {
+        let open = self.open.clone();
+        let Some(project) = self.projects.iter_mut().find(|p| p.id == open) else {
+            return false;
+        };
+        let Some(session) = project.sessions.iter_mut().find(|s| s.id() == id) else {
+            return false;
+        };
+        update(session);
+        true
+    }
+
     /// Replaces a session's content with data loaded from the session's event
     /// log. False when `id` is not a session of the open project.
     pub fn update_session_content(&mut self, id: &SessionId, session: S) -> bool {

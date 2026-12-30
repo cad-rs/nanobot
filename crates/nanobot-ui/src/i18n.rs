@@ -44,6 +44,7 @@ const MESSAGES: &[Msg] = &[
     ("shell.settings", "设置", "Settings"),
     ("shell.plugins", "插件", "Plugins"),
     ("shell.no_sessions", "（无会话）", "(no sessions)"),
+    ("shell.new_project", "新建工程", "New project"),
     ("shell.attention", "{count} 个等待处理", "{count} waiting"),
     ("shell.show_viewport", "视口", "Viewport"),
     ("shell.show_column", "返回会话", "Back to session"),
