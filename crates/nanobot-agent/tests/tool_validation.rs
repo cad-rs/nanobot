@@ -117,6 +117,60 @@ fn the_executor_receives_the_coerced_arguments() {
 }
 
 #[test]
+fn empty_or_null_tool_arguments_become_an_empty_object() {
+    for raw in ["", "   ", "null"] {
+        let (agent, executor) = harness(
+            serde_json::json!({"type": "object", "properties": {}}),
+            raw,
+            true,
+        );
+        run(&agent);
+        assert_eq!(
+            executor.calls.load(Ordering::SeqCst),
+            1,
+            "raw arguments {raw:?} should reach a zero-argument tool"
+        );
+        assert_eq!(
+            *executor.seen.lock().unwrap(),
+            vec![serde_json::json!({})],
+            "raw arguments {raw:?} normalize to an empty object"
+        );
+    }
+}
+
+#[test]
+fn empty_arguments_report_missing_required_fields_not_a_root_type_error() {
+    let (agent, executor) = harness(
+        serde_json::json!({
+            "type": "object",
+            "properties": {"count": {"type": "integer"}},
+            "required": ["count"]
+        }),
+        "",
+        true,
+    );
+    run(&agent);
+    assert_eq!(executor.calls.load(Ordering::SeqCst), 0);
+    let outputs: Vec<String> = agent
+        .session()
+        .events()
+        .into_iter()
+        .filter_map(|entry| match entry.event {
+            nanobot_session::SessionEvent::ToolResult { output, .. } => Some(output),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        outputs.iter().any(|output| output.contains("missing required property")),
+        "expected a missing-field refusal, got {outputs:?}"
+    );
+    assert!(
+        outputs.iter().all(|output| !output.contains("expected object, got null")),
+        "an empty argument string is not a root type error: {outputs:?}"
+    );
+}
+
+#[test]
 fn a_schema_violation_never_reaches_the_executor() {
     let (agent, executor) = harness(
         serde_json::json!({

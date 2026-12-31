@@ -426,6 +426,18 @@ fn to_llm_reasoning(blocks: &[nanobot_session::ReasoningBlock]) -> Vec<nanobot_l
         .collect()
 }
 
+/// Parse a provider tool-call argument string. Models commonly emit an empty
+/// string (or explicit `null`) for a no-argument tool; treating that as `{}`
+/// lets the schema validate the call normally (zero-arg tools run, required
+/// fields report `missing required property` instead of a root type error).
+fn parse_tool_arguments(raw: &str) -> serde_json::Value {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "null" {
+        return serde_json::Value::Object(serde_json::Map::new());
+    }
+    serde_json::from_str(trimmed).unwrap_or(serde_json::Value::Null)
+}
+
 /// Carry the provider's reasoning blocks into the session's neutral form.
 fn to_session_reasoning(blocks: &[nanobot_llm::ReasoningBlock]) -> Vec<nanobot_session::ReasoningBlock> {
     blocks
@@ -1784,8 +1796,7 @@ impl Agent {
                             self.log_unexecuted_call(
                                 &tc.id,
                                 &tc.name,
-                                &serde_json::from_str(&tc.arguments)
-                                    .unwrap_or(serde_json::Value::Null),
+                                &parse_tool_arguments(&tc.arguments),
                                 self.inner.session.next_seq(),
                                 "truncated",
                                 "the response was cut off at the token limit, so this \
@@ -1802,8 +1813,7 @@ impl Agent {
                             .telemetry()
                             .start_span(SpanOptions::new("tool.execute", SpanKind::Tool));
 
-                        let mut args: serde_json::Value =
-                            serde_json::from_str(&tc.arguments).unwrap_or(serde_json::Value::Null);
+                        let mut args: serde_json::Value = parse_tool_arguments(&tc.arguments);
 
                         let seq = self.inner.session.next_seq();
 
