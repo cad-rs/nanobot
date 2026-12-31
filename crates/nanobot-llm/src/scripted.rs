@@ -1,5 +1,5 @@
 //! ScriptedAdapter: replays a scripted sequence of chunk streams for CI and
-//! unit tests (design-harness 10.5).
+//! unit tests.
 //!
 //! Zero network, zero model. The adapter owns a queue of *responses*; each
 //! call to [`LlmAdapter::stream`] pops the next response and yields its

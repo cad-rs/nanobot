@@ -1,4 +1,4 @@
-//! ToolRegistry: tool registration and lookup (design-harness 10.5).
+//! ToolRegistry: tool registration and lookup.
 //!
 //! The registry rejects duplicate tool names and returns structured errors
 //! for unknown tools. Tool definitions include a JSON Schema for parameter
@@ -19,7 +19,7 @@ pub struct ToolDefinition {
     pub parameters_schema: serde_json::Value,
     /// Whether this tool requires approval before execution.
     pub requires_approval: bool,
-    /// Tier 1 structural contract this tool promises (design-harness 18).
+    /// Tier 1 structural contract this tool promises.
     pub contract: crate::contract::ToolContract,
     /// Whether the pipeline refuses a call whose arguments violate
     /// [`Self::parameters_schema`].

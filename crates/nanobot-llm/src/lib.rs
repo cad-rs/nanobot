@@ -20,8 +20,7 @@
 //! by the host (desktop gpui / web `wasm_bindgen_futures::spawn_local`).
 //! Only `futures-core` (the `Stream` trait) is used directly.
 //!
-//! Provenance: extracted from the harn design harness (see
-//! `docs/nanobot-architecture.md` in rcad-pro).
+//! The adapter layer is domain-agnostic; products supply models and tools.
 
 pub mod adapter;
 pub mod assembler;

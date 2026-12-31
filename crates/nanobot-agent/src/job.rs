@@ -1,9 +1,9 @@
 //! The job plane: work that outlives a turn.
 //!
-//! A design harness has multi-fidelity verification — a seconds-long rebuild,
-//! a minutes-long extraction, an hours-long FEM or `JoSIM` run. Running any of
-//! those on the agent's turn blocks the session: the model cannot iterate while
-//! a solver runs, and a stalled turn looks identical to a hung one.
+//! A harness has multi-fidelity work — a seconds-long rebuild, a minutes-long
+//! extraction, an hours-long simulation. Running any of those on the agent's
+//! turn blocks the session: the model cannot iterate while a job runs, and a
+//! stalled turn looks identical to a hung one.
 //!
 //! This module is the seam for that. A [`JobQueue`] accepts [`JobSpec`]s and
 //! runs them on worker threads, off the turn. A job is *addressable*: submit
@@ -12,8 +12,8 @@
 //! mirror it into the session log.
 //!
 //! The queue never runs anything itself — [`JobRunner`] is supplied by the
-//! product, which knows what "run a margin analysis" or "run a DRC" means. The
-//! framework provides the lifecycle, the concurrency and the addressing.
+//! product, which knows what its long-running work means. The framework
+//! provides the lifecycle, the concurrency and the addressing.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

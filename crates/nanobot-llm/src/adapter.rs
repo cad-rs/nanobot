@@ -1,4 +1,4 @@
-//! LlmAdapter trait: the provider-agnostic streaming seam (design-harness 10.5).
+//! LlmAdapter trait: the provider-agnostic streaming seam.
 //!
 //! Each provider (OpenAI-compatible, Anthropic, local ollama, scripted)
 //! implements this trait. The agent loop and session layer depend only on

@@ -1,4 +1,4 @@
-//! LlmRuntime: provider routing for the LLM adapter layer (design-harness 10.5).
+//! LlmRuntime: provider routing for the LLM adapter layer.
 //!
 //! The runtime holds a set of named adapters and routes each request to
 //! the appropriate adapter based on a provider key. This is the only

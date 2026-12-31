@@ -1,4 +1,4 @@
-//! Skill runner: compiles manifests into listener combinations (design-harness M3).
+//! Skill runner: compiles manifests into listener combinations.
 //!
 //! Each enabled skill is a `Fiber`. The runner registers waterfall and serial
 //! listeners on the `Context` event bus as fiber effects. Disposing the fiber

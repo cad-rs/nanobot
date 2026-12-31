@@ -1,4 +1,4 @@
-//! Events: typed event bus with 3 dispatch modes (design-harness 10.5).
+//! Events: typed event bus with 3 dispatch modes.
 //!
 //! Listeners are stored keyed by `(event name, Payload TypeId[, Result TypeId])`.
 //! Three dispatch modes are supported:

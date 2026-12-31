@@ -1,4 +1,4 @@
-//! Error types for the tool pipeline (design-harness 10.5).
+//! Error types for the tool pipeline.
 
 use thiserror::Error;
 

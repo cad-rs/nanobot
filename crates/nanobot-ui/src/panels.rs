@@ -2,7 +2,7 @@
 //! (design 4.8).
 //!
 //! The shell owns one [`PanelHost`]. The product registers its domain panels
-//! (feature tree, properties, checks) as [`PanelSource::Product`] factories; the
+//! (product-specific panels) as [`PanelSource::Product`] factories; the
 //! script host registers plugin panels as [`PanelSource::Script`] paths, which
 //! are mounted lazily through `gpui-rhai` the first time they are shown — the
 //! same mount-once discipline workbench-ui uses.

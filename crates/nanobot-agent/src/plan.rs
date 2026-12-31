@@ -1,4 +1,4 @@
-//! Plan state machine: eventized plan lifecycle (design-harness 10.5).
+//! Plan state machine: eventized plan lifecycle.
 //!
 //! All states from the main design doc 14.3 land in the event log:
 //! `plan/proposed` -> `plan/accepted` / `plan/rejected` / `plan/contingent`.
@@ -43,7 +43,7 @@ pub struct Plan {
     pub steps: serde_json::Value,
     /// Current lifecycle state.
     pub state: PlanState,
-    /// Plan-level acceptance criteria (design-harness 22.2.4).
+    /// Plan-level acceptance criteria.
     /// The agent's declared intent, opaque to the framework (the product's
     /// verifier parses it).
     pub intent: Option<serde_json::Value>,
@@ -94,7 +94,7 @@ impl Plan {
 
 
     /// Send the plan back to `Drafting`, keeping its context so the model can
-    /// revise it (design-harness 14.3, the decision bar's Modify).
+    /// revise it (the decision bar's Modify).
     pub fn restart_drafting(&mut self) {
         self.state = PlanState::Drafting;
     }

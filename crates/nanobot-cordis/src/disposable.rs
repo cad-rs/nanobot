@@ -1,4 +1,4 @@
-//! Disposable: the trait returned by every registration call (design-harness 10.5).
+//! Disposable: the trait returned by every registration call.
 //!
 //! When a listener or service is registered, the caller receives a
 //! `Disposable`. Calling `dispose()` reverses that single registration.

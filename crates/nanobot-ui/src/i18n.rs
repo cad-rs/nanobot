@@ -53,7 +53,7 @@ const MESSAGES: &[Msg] = &[
     ("shell.save", "存档", "Save"),
     ("shell.load", "开档", "Open"),
     ("shell.import", "导入", "Import"),
-    ("shell.creator", "Creator", "Creator"),
+    ("shell.open_external", "在外部打开", "Open externally"),
     ("shell.export", "导出工程", "Export project"),
     // The in-app file picker (the web's OPFS storage has no OS dialog).
     ("shell.pick_save", "存档到…", "Save to…"),

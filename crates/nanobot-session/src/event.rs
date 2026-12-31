@@ -9,7 +9,7 @@
 //! only.
 //!
 //! The base vocabulary covers the harness lifecycle (turn/step, messages,
-//! tools, plan, approval, verification, revision, session). Anything
+//! tools, plan, approval, verification, session). Anything
 //! domain-specific rides in [`SessionEvent::Extension`], which keeps the log
 //! self-describing without making the framework know the product's nouns.
 
@@ -199,7 +199,7 @@ pub enum SessionEvent {
     // -- extension point --
     /// A **product-defined** event.
     ///
-    /// `domain` namespaces the product (`"sketch"`, `"pcb"`, …); `kind` and
+    /// `domain` namespaces the product (`"product_a"`, `"product_b"`, …); `kind` and
     /// `payload` are whatever that product defines. The framework stores and
     /// replays the event opaquely — it never interprets it — so a harness can
     /// record its own domain events without the framework growing a variant
@@ -213,9 +213,9 @@ pub enum SessionEvent {
     /// registers a projector (see `derive_messages`); otherwise it serves UI
     /// replay and audit, like the other non-model events.
     Extension {
-        /// Product namespace, e.g. `"sketch"`.
+        /// Product namespace, e.g. `"product_a"`.
         domain: String,
-        /// Product-defined event kind, e.g. `"proposal.created"`.
+        /// Product-defined event kind, e.g. `"item.created"`.
         kind: String,
         /// Product-defined payload (the product's own serde type).
         payload: serde_json::Value,

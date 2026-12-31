@@ -16,8 +16,7 @@
 //! own manifests and enables them through [`SkillRunner::enable`]. This crate
 //! owns the mechanism, not the skills.
 //!
-//! Provenance: extracted from the harn design harness (see
-//! `docs/nanobot-architecture.md` in rcad-pro).
+//! The runner is domain-agnostic; skill packages are product content.
 //!
 //! No tokio runtime entry; the async runtime is provided by the host.
 

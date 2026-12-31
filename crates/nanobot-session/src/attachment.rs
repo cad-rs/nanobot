@@ -183,10 +183,10 @@ mod tests {
     fn a_memory_store_round_trips_bytes_and_resolves_a_data_url() {
         let store = MemoryAttachmentStore::new();
         let reference = store
-            .save(b"hello", "image/png", Some("drawing.png"))
+            .save(b"hello", "image/png", Some("image.png"))
             .unwrap();
         assert_eq!(reference.media_type, "image/png");
-        assert_eq!(reference.name.as_deref(), Some("drawing.png"));
+        assert_eq!(reference.name.as_deref(), Some("image.png"));
         assert_eq!(reference.bytes, Some(5));
         assert_eq!(store.load(&reference).unwrap().as_deref(), Some(&b"hello"[..]));
         assert_eq!(

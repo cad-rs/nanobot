@@ -12,8 +12,8 @@
 //!
 //! ```toml
 //! [harness]
-//! id = "com.rcad.harn"
-//! name = "harn"
+//! id = "com.example.assistant"
+//! name = "Assistant"
 //! version = "0.1.0"              # default: this crate's CARGO_PKG_VERSION
 //! backend = "gpui"               # diagnostic label
 //!
@@ -220,8 +220,8 @@ mod tests {
             dir.join(HARNESS_TOML),
             r#"
                 [harness]
-                id = "com.rcad.harn"
-                name = "harn"
+                id = "com.example.assistant"
+                name = "Assistant"
                 version = "0.1.0"
                 backend = "gpui"
 
@@ -239,8 +239,8 @@ mod tests {
 
         let (profile, found) = load_from_dirs(std::slice::from_ref(&dir)).expect("profile loads");
         assert_eq!(found, dir.join(HARNESS_TOML));
-        assert_eq!(profile.id, "com.rcad.harn");
-        assert_eq!(profile.name, "harn");
+        assert_eq!(profile.id, "com.example.assistant");
+        assert_eq!(profile.name, "Assistant");
         assert_eq!(profile.version, "0.1.0");
         assert_eq!(profile.backend, "gpui");
         assert_eq!(profile.locale, "zh-CN");
@@ -259,12 +259,12 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join(HARNESS_TOML),
-            "[harness]\nid = \"com.acme.cad\"\nname = \"Acme\"\n",
+            "[harness]\nid = \"com.acme.assistant\"\nname = \"Acme\"\n",
         )
         .unwrap();
 
         let (profile, _) = load_from_dirs(std::slice::from_ref(&dir)).expect("profile loads");
-        assert_eq!(profile.id, "com.acme.cad");
+        assert_eq!(profile.id, "com.acme.assistant");
         assert_eq!(profile.name, "Acme");
         // Everything else keeps the built-in defaults.
         assert_eq!(profile.version, env!("CARGO_PKG_VERSION"));

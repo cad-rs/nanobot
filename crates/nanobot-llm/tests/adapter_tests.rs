@@ -465,13 +465,13 @@ fn dotted_tool_names_and_reasoning_reach_the_provider_wire() {
         model: "deepseek-flash".into(),
         messages: vec![
             Message::user("hi"),
-            Message::tool_call("call_1", "document.verify", "{}")
+            Message::tool_call("call_1", "record.read", "{}")
                 .with_reasoning(vec![block]),
             Message::tool_result("call_1", "{}"),
         ],
         tools: vec![ToolDefinition {
-            name: "document.verify".into(),
-            description: "verify".into(),
+            name: "record.read".into(),
+            description: "read a record".into(),
             parameters_schema: serde_json::json!({"type": "object"}),
         }],
         temperature: None,
@@ -481,7 +481,7 @@ fn dotted_tool_names_and_reasoning_reach_the_provider_wire() {
         while let Some(_chunk) = stream.next().await {}
     });
     let body: serde_json::Value = serde_json::from_slice(&server.join().unwrap()).expect("json body");
-    assert_eq!(body["tools"][0]["function"]["name"], "document_verify");
+    assert_eq!(body["tools"][0]["function"]["name"], "record_read");
     let assistant = body["messages"]
         .as_array()
         .unwrap()
@@ -495,7 +495,7 @@ fn dotted_tool_names_and_reasoning_reach_the_provider_wire() {
     );
     assert_eq!(
         assistant["tool_calls"][0]["function"]["name"],
-        "document_verify"
+        "record_read"
     );
 }
 

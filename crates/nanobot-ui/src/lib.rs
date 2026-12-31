@@ -716,7 +716,7 @@ mod tests {
         cx.update(gpui_component::init);
         let live = Rc::new(RefCell::new(Conversation::from_entries(vec![Entry::user(
             1,
-            "cut four holes",
+            "update four rows",
         )])));
         let session = TestSession {
             live: Some(live.clone()),
@@ -737,7 +737,7 @@ mod tests {
 
     fn paragraphs(count: usize) -> String {
         (0..count)
-            .map(|ix| format!("Paragraph {ix}: the bracket keeps **4 mm** of wall here.\n\n"))
+            .map(|ix| format!("Paragraph {ix}: the report keeps **4 fields** in sync here.\n\n"))
             .collect()
     }
 
@@ -799,10 +799,10 @@ mod tests {
             live.entries.push(Entry::assistant(2, answer.as_str()));
             live.entries.push(Entry::tool(
                 3,
-                ToolCall::new(ToolKind::Edit, "pattern_holes(4)", ToolStatus::Done)
-                    .with_output("4 holes\n"),
+                ToolCall::new(ToolKind::Edit, "update_rows(4)", ToolStatus::Done)
+                    .with_output("4 rows\n"),
             ));
-            live.entries.push(Entry::check(4, "wall thickness", true));
+            live.entries.push(Entry::check(4, "required fields", true));
             live.entries.push(Entry::turn_end(5, "12s"));
         }
         redraw(&shell, cx);
@@ -827,7 +827,7 @@ mod tests {
         live.borrow_mut().entries = vec![Entry::tool(
             2,
             ToolCall::new(ToolKind::Read, "inspect", ToolStatus::Done)
-                .with_view("demo", serde_json::json!({ "solids": 1 })),
+                .with_view("demo", serde_json::json!({ "items": 1 })),
         )];
         redraw(&shell, cx);
         shell.read_with(cx, |shell, _| {
@@ -884,45 +884,45 @@ mod tests {
         let (shell, live, cx) = streaming_shell(cx);
         let output: String = (1..=30).map(|n| format!("line {n}\n")).collect();
         live.borrow_mut().entries = vec![
-            Entry::user(1, "cut four holes"),
+            Entry::user(1, "update four rows"),
             Entry::thinking(2, "which face is the top one?", Some(1800)),
             Entry::assistant(3, "On it.\n\n```rhai\nlet n = 4;\n```\n"),
-            Entry::tool(4, ToolCall::new(ToolKind::Read, "Body1", ToolStatus::Done)),
+            Entry::tool(4, ToolCall::new(ToolKind::Read, "Item1", ToolStatus::Done)),
             Entry::tool(
                 5,
-                ToolCall::new(ToolKind::Search, "holes", ToolStatus::Failed).with_output("none"),
+                ToolCall::new(ToolKind::Search, "missing rows", ToolStatus::Failed).with_output("none"),
             ),
             Entry::tool(
                 6,
-                ToolCall::new(ToolKind::Execute, "run mesher", ToolStatus::Running)
+                ToolCall::new(ToolKind::Execute, "run task", ToolStatus::Running)
                     .with_input("{ \"size\": 2 }")
                     .with_output(output),
             )
-            .with_anchor("Body1.TopFace"),
+            .with_anchor("Item1.Surface"),
             Entry::tool(
                 7,
-                ToolCall::new(ToolKind::Edit, "pattern_holes(4)", ToolStatus::AwaitingApproval),
+                ToolCall::new(ToolKind::Edit, "update_fields(4)", ToolStatus::AwaitingApproval),
             ),
             Entry::tool(
                 8,
-                ToolCall::new(ToolKind::Delete, "remove sketch", ToolStatus::Rejected),
+                ToolCall::new(ToolKind::Delete, "remove item", ToolStatus::Rejected),
             ),
             Entry::plan(
                 9,
                 vec![PlanStep {
-                    text: "cut".to_string(),
+                    text: "update".to_string(),
                     status: StepStatus::InProgress,
                 }],
             ),
             Entry {
                 kind: EntryKind::Check {
-                    name: "wall thickness".to_string(),
+                    name: "required fields".to_string(),
                     passed: false,
-                    details: Some("2.1 mm at hole 3, minimum 3 mm".to_string()),
+                    details: Some("2 fields missing at row 3, minimum 3 present".to_string()),
                 },
                 ..Entry::check(10, "", false)
             },
-            Entry::error(11, "The mesher stopped", "out of memory"),
+            Entry::error(11, "The worker stopped", "out of memory"),
             Entry::turn_end(12, "34s"),
         ];
         redraw(&shell, cx);
@@ -971,8 +971,8 @@ mod tests {
     #[test]
     fn a_message_to_an_idle_session_is_sent() {
         let (mut shell, sent) = recording_shell(vec![TestSession::new("s1")]);
-        assert_eq!(shell.submit_message("  cut holes \n", false), Some(Submitted::Sent(Delivery::Send)));
-        assert_eq!(texts(&sent), [("cut holes".to_string(), Delivery::Send)], "trimmed");
+        assert_eq!(shell.submit_message("  update rows \n", false), Some(Submitted::Sent(Delivery::Send)));
+        assert_eq!(texts(&sent), [("update rows".to_string(), Delivery::Send)], "trimmed");
         assert_eq!(shell.submit_message("   ", false), None, "nothing to send");
         assert_eq!(sent.borrow().len(), 1);
     }
@@ -986,7 +986,7 @@ mod tests {
             ..TestSession::new("s1")
         };
         let (mut shell, sent) = recording_shell(vec![running(SessionStatus::Running)]);
-        assert_eq!(shell.submit_message("then chamfer", false), Some(Submitted::Queued));
+        assert_eq!(shell.submit_message("then validate", false), Some(Submitted::Queued));
         assert_eq!(shell.submit_message("and fillet", false), Some(Submitted::Queued));
         assert!(sent.borrow().is_empty(), "held, not sent");
         assert_eq!(shell.queued_messages().len(), 2);
@@ -1007,7 +1007,7 @@ mod tests {
         shell.refresh_workspace();
         shell.drain_queues();
         shell.drain_queues();
-        assert_eq!(texts(&sent)[1], ("then chamfer".to_string(), Delivery::Send));
+        assert_eq!(texts(&sent)[1], ("then validate".to_string(), Delivery::Send));
         assert_eq!(sent.borrow().len(), 2, "the second waits for the next turn");
 
         shell.update_session_content(&s1, running(SessionStatus::Running));
@@ -1039,7 +1039,7 @@ mod tests {
         TestSession {
             status: SessionStatus::AwaitingUser,
             conversation: Conversation::from_entries(vec![
-                Entry::user(1, "move the holes"),
+                Entry::user(1, "move the rows"),
                 Entry::tool(
                     2,
                     ToolCall::new(ToolKind::Edit, "move_pattern(1.5)", ToolStatus::AwaitingApproval),
@@ -1109,7 +1109,7 @@ mod tests {
         let decisions: Decisions = Rc::new(RefCell::new(Vec::new()));
         let log = decisions.clone();
         shell.set_on_approval(move |_, seq, decision| log.borrow_mut().push((seq, decision)));
-        shell.submit_message("then chamfer", false);
+        shell.submit_message("then validate", false);
 
         let s1 = SessionId::new("s1");
         shell.update_session_content(&s1, waiting_session());
@@ -1187,7 +1187,7 @@ mod tests {
         assert!(!listed.contains(&palette::id::STOP_TURN.to_string()), "nothing running");
 
         shell.set_on_new_session(|| {});
-        shell.add_command(Command::new("acme.export", "Export STEP"), || {});
+        shell.add_command(Command::new("acme.export", "Export report"), || {});
         let listed = ids(&shell);
         assert_eq!(listed[0], palette::id::NEW_SESSION);
         assert!(listed.contains(&"acme.export".to_string()));
@@ -1202,7 +1202,7 @@ mod tests {
             TestSession::new("s3"),
         ]));
         let log = ran.clone();
-        shell.add_command(Command::new("acme.export", "Export STEP"), move || {
+        shell.add_command(Command::new("acme.export", "Export report"), move || {
             log.borrow_mut().push("export");
         });
         let log = ran.clone();
@@ -1235,7 +1235,7 @@ mod tests {
     /// Candidates a product might offer.
     fn candidates(sigil: char, query: &str) -> Vec<Candidate> {
         let all: &[(&str, &str)] = match sigil {
-            '@' => &[("feature:body1", "Body1"), ("feature:body2", "Body2"), ("face:top", "TopFace")],
+            '@' => &[("item:item1", "Item1"), ("item:item2", "Item2"), ("field:summary", "Summary")],
             _ => &[("clear", "clear"), ("compact", "compact")],
         };
         all.iter()
@@ -1247,29 +1247,29 @@ mod tests {
     #[test]
     fn candidates_follow_what_is_typed_at_the_caret() {
         let mut shell = HarnessShell::new(one_project(vec![TestSession::new("s1")]));
-        shell.update_completion("cut @Bo", 7);
+        shell.update_completion("add @It", 7);
         assert!(shell.completion().is_none(), "no source, no list");
 
         shell.set_completions(candidates);
-        shell.update_completion("cut @Bo", 7);
+        shell.update_completion("add @It", 7);
         let labels = |shell: &HarnessShell<TestSession>| -> Vec<String> {
             shell
                 .completion()
                 .map(|open| open.candidates.iter().map(|c| c.label.clone()).collect())
                 .unwrap_or_default()
         };
-        assert_eq!(labels(&shell), ["Body1", "Body2"]);
+        assert_eq!(labels(&shell), ["Item1", "Item2"]);
 
         // The selection moves, and survives another letter of the same mention.
         assert!(shell.step_completion(1));
-        shell.update_completion("cut @Bod", 8);
+        shell.update_completion("add @Ite", 8);
         let open = shell.completion().unwrap();
         assert_eq!(open.selection.index(open.candidates.len()), Some(1));
 
         // Accepting hands back what to replace and what with.
         let (trigger, candidate) = shell.accept_completion().expect("one is selected");
         assert_eq!(trigger.range, 4..8);
-        assert_eq!((candidate.id.as_str(), candidate.label.as_str()), ("feature:body2", "Body2"));
+        assert_eq!((candidate.id.as_str(), candidate.label.as_str()), ("item:item2", "Item2"));
         assert!(shell.completion().is_none(), "the list closes");
 
         // Nothing matches, or the caret left the mention: no list.
@@ -1300,9 +1300,9 @@ mod tests {
     fn talked() -> TestSession {
         TestSession {
             conversation: Conversation::from_entries(vec![
-                Entry::user(1, "cut four holes"),
+                Entry::user(1, "update four rows"),
                 Entry::assistant(2, "Done."),
-                Entry::user(3, "now chamfer them"),
+                Entry::user(3, "now validate them"),
                 Entry::assistant(4, "Done."),
             ]),
             ..TestSession::new("s1")
@@ -1316,20 +1316,20 @@ mod tests {
         assert_eq!(shell.begin_rewind(99), None);
         assert_eq!(shell.rewinding(), None);
 
-        assert_eq!(shell.begin_rewind(1).as_deref(), Some("cut four holes"));
+        assert_eq!(shell.begin_rewind(1).as_deref(), Some("update four rows"));
         assert_eq!(shell.rewinding(), Some(1));
         // The product cannot restore its state: that way back is not offered.
         assert_eq!(shell.rewind_modes(), [RewindMode::Conversation, RewindMode::Fork]);
-        assert!(!shell.rewind(RewindMode::ConversationAndState, "cut six holes"));
+        assert!(!shell.rewind(RewindMode::ConversationAndState, "update six rows"));
         assert!(!shell.rewind(RewindMode::Conversation, "   "), "it needs words");
         assert_eq!(shell.rewinding(), Some(1), "still going back");
 
         // Submitting while going back is the rewind, not a new message.
-        assert_eq!(shell.submit_message("cut six holes", false), Some(Submitted::Rewound));
+        assert_eq!(shell.submit_message("update six rows", false), Some(Submitted::Rewound));
         assert!(sent.borrow().is_empty());
         assert_eq!(
             *rewinds.borrow(),
-            [(1, RewindMode::Conversation, "cut six holes".to_string())]
+            [(1, RewindMode::Conversation, "update six rows".to_string())]
         );
         assert_eq!(shell.rewinding(), None);
 
@@ -1382,7 +1382,7 @@ mod tests {
     #[gpui::test]
     fn a_mention_is_picked_with_the_keyboard(cx: &mut gpui::TestAppContext) {
         let (shell, cx) = typing_shell(cx);
-        cx.simulate_input("cut @Bo");
+        cx.simulate_input("add @It");
         redraw(&shell, cx);
         shell.read_with(cx, |shell, _| {
             let open = shell.completion().expect("the list opened as the mention was typed");
@@ -1398,21 +1398,21 @@ mod tests {
         });
         cx.simulate_keystrokes("enter");
         redraw(&shell, cx);
-        assert_eq!(composed(&shell, cx), "cut @Body2");
+        assert_eq!(composed(&shell, cx), "add @Item2");
         shell.read_with(cx, |shell, cx| {
             assert!(shell.completion().is_none());
             let tokens = shell.composer_tokens(cx);
-            assert_eq!(tokens, ["feature:body2"], "it is a reference, not just text");
+            assert_eq!(tokens, ["item:item2"], "it is a reference, not just text");
         });
 
         // Escape closes the list and keeps what was typed.
-        cx.simulate_input(" and @To");
+        cx.simulate_input(" and @Su");
         redraw(&shell, cx);
         assert!(shell.read_with(cx, |shell, _| shell.completion().is_some()));
         cx.simulate_keystrokes("escape");
         redraw(&shell, cx);
         assert!(shell.read_with(cx, |shell, _| shell.completion().is_none()));
-        assert_eq!(composed(&shell, cx), "cut @Body2 and @To");
+        assert_eq!(composed(&shell, cx), "add @Item2 and @Su");
     }
 
     #[gpui::test]
@@ -1438,23 +1438,23 @@ mod tests {
         redraw(&shell, cx);
         cx.simulate_keystrokes("ctrl-l");
         redraw(&shell, cx);
-        cx.simulate_input("cut @Bo");
+        cx.simulate_input("add @It");
         redraw(&shell, cx);
         // First Enter accepts the completion (the token replaces @Bo); the
         // second Enter submits the message with the token attached.
         cx.simulate_keystrokes("enter");
         redraw(&shell, cx);
-        assert_eq!(composed(&shell, cx), "cut @Body1");
+        assert_eq!(composed(&shell, cx), "add @Item1");
         cx.simulate_keystrokes("enter");
         redraw(&shell, cx);
         assert_eq!(composed(&shell, cx), "", "the composer clears after submit");
         let sent = sent.borrow();
         assert_eq!(sent.len(), 1, "one submission: {sent:?}");
-        assert_eq!(sent[0].0, "cut @Body1", "text keeps the visible label");
+        assert_eq!(sent[0].0, "add @Item1", "text keeps the visible label");
         assert_eq!(sent[0].1.len(), 1, "one structured reference travels with it");
-        assert_eq!(sent[0].1[0].id, "feature:body1");
-        assert_eq!(sent[0].1[0].label, "Body1");
-        assert_eq!(sent[0].1[0].text, "@Body1");
+        assert_eq!(sent[0].1[0].id, "item:item1");
+        assert_eq!(sent[0].1[0].label, "Item1");
+        assert_eq!(sent[0].1[0].text, "@Item1");
     }
 
     #[gpui::test]
@@ -1481,25 +1481,25 @@ mod tests {
         redraw(&shell, cx);
         shell.update_in(cx, |shell, window, cx| {
             assert!(shell.insert_reference_token(
-                "cad:face:1",
-                "Plate · face 2",
-                "@Plate · face 2",
+                "entity:face:1",
+                "Widget · face 2",
+                "@Widget · face 2",
                 window,
                 cx,
             ));
         });
         redraw(&shell, cx);
-        assert_eq!(composed(&shell, cx), "@Plate · face 2");
+        assert_eq!(composed(&shell, cx), "@Widget · face 2");
         cx.simulate_keystrokes("enter");
         redraw(&shell, cx);
         assert_eq!(composed(&shell, cx), "", "the composer clears after submit");
         let sent = sent.borrow();
         assert_eq!(sent.len(), 1, "{sent:?}");
-        assert_eq!(sent[0].0, "@Plate · face 2");
+        assert_eq!(sent[0].0, "@Widget · face 2");
         assert_eq!(sent[0].1.len(), 1);
-        assert_eq!(sent[0].1[0].id, "cad:face:1");
-        assert_eq!(sent[0].1[0].label, "Plate · face 2");
-        assert_eq!(sent[0].1[0].text, "@Plate · face 2");
+        assert_eq!(sent[0].1[0].id, "entity:face:1");
+        assert_eq!(sent[0].1[0].label, "Widget · face 2");
+        assert_eq!(sent[0].1[0].text, "@Widget · face 2");
     }
 
     #[gpui::test]
@@ -1642,10 +1642,10 @@ mod tests {
         shell.set_on_rename(move |id, title| log.borrow_mut().push(format!("rename {id} {title}")));
         let log = asked.clone();
         shell.set_on_archive(move |id| log.borrow_mut().push(format!("archive {id}")));
-        assert!(shell.rename_session(&s2, "  Bracket holes "));
+        assert!(shell.rename_session(&s2, "  Report rows "));
         assert!(!shell.rename_session(&s2, "   "), "a title needs words");
         assert!(shell.archive_session(&s2));
-        assert_eq!(*asked.borrow(), ["rename s2 Bracket holes", "archive s2"]);
+        assert_eq!(*asked.borrow(), ["rename s2 Report rows", "archive s2"]);
     }
 
     #[gpui::test]
@@ -2071,8 +2071,8 @@ mod tests {
     fn every_mark_draws_moving_and_still(cx: &mut gpui::TestAppContext) {
         let (shell, live, cx) = streaming_shell(cx);
         *live.borrow_mut() = Conversation::from_entries(vec![
-            Entry::user(1, "cut four holes"),
-            Entry::tool(2, ToolCall::new(ToolKind::Read, "bracket.step", ToolStatus::Running)),
+            Entry::user(1, "update four rows"),
+            Entry::tool(2, ToolCall::new(ToolKind::Read, "report.txt", ToolStatus::Running)),
             Entry::tool(
                 3,
                 ToolCall::new(ToolKind::Execute, "cargo test", ToolStatus::AwaitingApproval)
@@ -2198,7 +2198,7 @@ mod tests {
         let set = |entries: Vec<Entry>| *live.borrow_mut() = Conversation::from_entries(entries);
         let can = |cx: &mut gpui::VisualTestContext| shell.read_with(cx, |shell, _| shell.can_retry(2));
 
-        set(vec![Entry::user(1, "mesh it"), Entry::error(2, "Timed out", "no answer").retryable()]);
+        set(vec![Entry::user(1, "run it"), Entry::error(2, "Timed out", "no answer").retryable()]);
         redraw(&shell, cx);
         assert!(!can(cx), "the product gave no way to retry");
 
@@ -2212,12 +2212,12 @@ mod tests {
         assert_eq!(*asked.borrow(), ["s1 2"]);
 
         // Not an error that trying again would help.
-        set(vec![Entry::user(1, "mesh it"), Entry::error(2, "No licence", "ask sales")]);
+        set(vec![Entry::user(1, "run it"), Entry::error(2, "No licence", "ask sales")]);
         redraw(&shell, cx);
         assert!(!can(cx));
         // Not once the conversation has moved on.
         set(vec![
-            Entry::user(1, "mesh it"),
+            Entry::user(1, "run it"),
             Entry::error(2, "Timed out", "no answer").retryable(),
             Entry::user(3, "never mind"),
         ]);
@@ -2239,11 +2239,11 @@ mod tests {
     fn a_chip_asks_the_product_to_show_its_object() {
         let asked = Rc::new(RefCell::new(Vec::new()));
         let mut shell = HarnessShell::new(two_project_store());
-        assert!(!shell.show_anchor("Body1.TopFace"), "the product cannot show anything yet");
+        assert!(!shell.show_anchor("Item1.Summary"), "the product cannot show anything yet");
         let log = asked.clone();
         shell.set_on_anchor(move |id, anchor| log.borrow_mut().push(format!("{id} {anchor}")));
-        assert!(shell.show_anchor("Body1.TopFace"));
-        assert_eq!(*asked.borrow(), ["s1 Body1.TopFace"]);
+        assert!(shell.show_anchor("Item1.Summary"));
+        assert_eq!(*asked.borrow(), ["s1 Item1.Summary"]);
         // Where only one of the two fits, the viewport is brought up.
         assert_eq!(shell.layout.stacked(), crate::layout::Stacked::Viewport);
     }

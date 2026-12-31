@@ -1,4 +1,4 @@
-//! Approval: plugin for tool-level approval (design-harness 10.5).
+//! Approval: plugin for tool-level approval.
 //!
 //! Two implementations are provided:
 //! - `UiApprovalPolicy`: bridges approval requests to the main thread via

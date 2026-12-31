@@ -26,12 +26,11 @@
 //!   [`Harness::check_entitlement`] the gated-capability question whose
 //!   denials land on the session log as auditable `CheckResult`s.
 //!
-//! Provenance: the assembly was lifted from the harn design harness
-//! (`apps/harn/src/agent_host.rs::assemble`), the container from the harn
-//! project layer. See `docs/design.md` in the nanobot repository.
+//! The assembly and container layers are generic: a product supplies its
+//! manifest fields, paths, tool surface and identity. See `docs/design.md`.
 //!
-//! Discipline: this crate stays GUI-free — no `gpui*`, no `wgpu`, no rcad /
-//! harn dependencies — so CLI, tests, and MCP servers can consume the kernel.
+//! Discipline: this crate stays GUI-free — no `gpui*`, no `wgpu`, no product
+//! UI/domain dependencies — so CLI, tests, and MCP servers can consume the kernel.
 
 pub mod account;
 pub mod canonical;

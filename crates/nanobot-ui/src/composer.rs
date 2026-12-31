@@ -48,7 +48,7 @@ pub struct ReferenceToken {
     pub id: String,
     /// Display label carried by the token chip.
     pub label: String,
-    /// Visible text of the token (e.g. `@Body1`).
+    /// Visible text of the token (e.g. `@Widget`).
     pub text: String,
 }
 

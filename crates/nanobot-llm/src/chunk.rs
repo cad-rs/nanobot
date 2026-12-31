@@ -1,5 +1,4 @@
-//! StreamChunk: the streaming delta vocabulary shared by all LLM adapters
-//! (design-harness 10.5).
+//! StreamChunk: the streaming delta vocabulary shared by all LLM adapters.
 //!
 //! Each adapter converts its provider-specific streaming format into a
 //! sequence of `StreamChunk` values. The `BlockAssembler` on the consumer

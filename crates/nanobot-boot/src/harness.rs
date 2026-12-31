@@ -3,7 +3,7 @@
 //!
 //! Every `with_*` input is a product type — the framework's types never name
 //! the product. `build()` wires the kernel crates into a live agent (the
-//! same wiring the harn `agent_host::assemble` used to do by hand):
+//! wiring a product host would otherwise do by hand):
 //!
 //! 1. the session, hydrated from the project's event log when one exists;
 //! 2. persistence + the audit side log under the project paths;

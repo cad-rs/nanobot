@@ -1,4 +1,4 @@
-//! Fiber: reversible effect tracker with state machine (design-harness 10.5).
+//! Fiber: reversible effect tracker with state machine.
 //!
 //! A `Fiber` records all disposables (listeners, services) registered during a
 //! plugin's body execution. On `dispose()`, all effects are unwound in
@@ -19,7 +19,7 @@ pub enum FiberState {
     Unloading,
 }
 
-/// Tracks and reverses a set of effects (design-harness 10.5).
+/// Tracks and reverses a set of effects.
 pub struct Fiber {
     name: String,
     state: Mutex<FiberState>,

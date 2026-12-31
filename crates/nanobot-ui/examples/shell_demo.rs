@@ -14,7 +14,7 @@
 //!
 //! The conversation stream:
 //! - the first session shows one of every kind of row; click the folded ones;
-//! - "法兰初稿（流式）" streams a long answer over and over: the end stays in
+//! - "月度汇总（流式）" streams a long answer over and over: the end stays in
 //!   view until you scroll up, and "回到底部" takes you back.
 //!
 //! The activity bar and the composer:
@@ -159,97 +159,97 @@ struct Demo {
 
 /// One of every kind of entry, so every kind of row is on screen.
 fn showcase() -> Vec<Entry> {
-    let mesher: String = (1..=24)
-        .map(|n| format!("pass {n:>2}: {} elements\n", 1200 + n * 340))
+    let worker: String = (1..=24)
+        .map(|n| format!("batch {n:>2}: {} records\n", 1200 + n * 340))
         .collect();
     vec![
-        Entry::user(1, "在支架顶面开 4 个 M6 通孔，孔距 40 mm。"),
+        Entry::user(1, "整理 4 份销售记录，按区域汇总到总表。"),
         Entry::thinking(
             2,
-            "需要先确认顶面的范围，再决定阵列的基准。\n顶面是 Body1.TopFace，法向 +Z；孔阵列以面的中心为基准。",
+            "先确认源表字段，再按区域分组。\n目标表是 Sheet1.Summary，按月汇总；缺失区域需要补齐。",
             Some(1800),
         ),
         Entry::assistant(
             3,
-            "好的。我先读取 **Body1** 的顶面，再生成孔阵列。\n\n\
-             1. 读取顶面的范围\n2. 以面中心为基准生成 `2 × 2` 阵列\n3. 验证壁厚\n\n\
-             ```rhai\nlet holes = pattern(4, 40.0);\nbody.cut(holes);\n```\n",
+            "好的。我先读取 **Sheet1** 的字段，再生成汇总。\n\n\
+             1. 读取字段范围\n2. 按区域分组生成 `2 × 2` 汇总\n3. 校验合计\n\n\
+             ```rhai\nlet rows = group(4, 40.0);\ntable.emit(rows);\n```\n",
         ),
         Entry::tool(
             4,
-            ToolCall::new(ToolKind::Read, "read_feature(Body1.TopFace)", ToolStatus::Done)
-                .with_output("area 4800 mm², normal +Z"),
+            ToolCall::new(ToolKind::Read, "read_table(Sheet1.Summary)", ToolStatus::Done)
+                .with_output("120 rows, columns: region, amount"),
         ),
         Entry::tool(
             5,
-            ToolCall::new(ToolKind::Read, "read_feature(Body1)", ToolStatus::Done),
+            ToolCall::new(ToolKind::Read, "read_table(Sheet1)", ToolStatus::Done),
         ),
         Entry::tool(
             6,
-            ToolCall::new(ToolKind::Search, "find_holes(Body1)", ToolStatus::Done),
+            ToolCall::new(ToolKind::Search, "find_missing(Sheet1)", ToolStatus::Done),
         ),
         Entry::tool(
             7,
             ToolCall::new(
                 ToolKind::Edit,
-                "pattern_holes(count=4, pitch=40)",
+                "summarize(rows=4, group=region)",
                 ToolStatus::Done,
             )
-            .with_input("{ \"face\": \"Body1.TopFace\", \"diameter\": 6.6 }")
-            .with_output("4 holes cut")
-            .with_diff(PATTERN_DIFF),
+            .with_input("{ \"sheet\": \"Sheet1.Summary\", \"group\": \"region\" }")
+            .with_output("4 groups written")
+            .with_diff(SUMMARY_DIFF),
         )
-        .with_anchor("Body1.TopFace"),
+        .with_anchor("Sheet1.Summary"),
         Entry::tool(
             8,
-            ToolCall::new(ToolKind::Execute, "run_mesher(size=2)", ToolStatus::Done)
-                .with_output(mesher),
+            ToolCall::new(ToolKind::Execute, "run_worker(batch=2)", ToolStatus::Done)
+                .with_output(worker),
         ),
         Entry {
             kind: nanobot_ui::EntryKind::Check {
-                name: "壁厚不小于 3 mm".to_string(),
+                name: "合计误差不超过 0.1%".to_string(),
                 passed: false,
-                details: Some("孔 3 处壁厚 2.1 mm，小于最小值 3 mm".to_string()),
+                details: Some("3 组合计与明细偏差 0.4%，超过阈值 0.1%".to_string()),
             },
             ..Entry::check(9, "", false)
         },
         Entry::tool(
             10,
-            ToolCall::new(ToolKind::Delete, "remove_feature(Hole3)", ToolStatus::Rejected),
+            ToolCall::new(ToolKind::Delete, "remove_row(Row3)", ToolStatus::Rejected),
         ),
         Entry::tool(
             11,
             ToolCall::new(
                 ToolKind::Edit,
-                "move_pattern(offset=1.5)",
+                "move_group(offset=1.5)",
                 ToolStatus::AwaitingApproval,
             )
-            .with_input("{ \"axis\": \"X\", \"offset\": 1.5 }")
-            .with_diff("@@ HolePattern1 @@
+            .with_input("{ \"column\": \"X\", \"offset\": 1.5 }")
+            .with_diff("@@ Groups @@
  count: 4
--offset_x: 0
-+offset_x: 1.5"),
+-offset: 0
++offset: 1.5"),
         ),
         Entry::plan(
             12,
             vec![
                 PlanStep {
-                    text: "读取顶面".to_string(),
+                    text: "读取字段".to_string(),
                     status: StepStatus::Done,
                 },
                 PlanStep {
-                    text: "生成孔阵列".to_string(),
+                    text: "生成区域汇总".to_string(),
                     status: StepStatus::Done,
                 },
                 PlanStep {
-                    text: "验证壁厚".to_string(),
+                    text: "校验合计".to_string(),
                     status: StepStatus::InProgress,
                 },
             ],
         ),
-        Entry::check(13, "孔距 40 mm", true),
-        Entry::error(14, "网格划分中断", "内存不足：需要 6.2 GB，可用 4.0 GB"),
-        Entry::turn_end(15, "用时 34 秒 · 修改了 1 个特征"),
+        Entry::check(13, "区域分组 40 条", true),
+        Entry::error(14, "导入中断", "临时文件空间不足：需要 6.2 GB，可用 4.0 GB"),
+        Entry::turn_end(15, "用时 34 秒 · 修改了 1 项"),
     ]
 }
 
@@ -258,14 +258,13 @@ fn long_answer() -> String {
     (1..=90)
         .map(|n| {
             format!(
-                "### 第 {n} 步\n\n法兰的第 {n} 个螺栓孔位于节圆 **Ø120** 上，角度 `{}`°；\
-                 这里的壁厚保持在最小值以上，不需要调整。\n\n",
+                "### 第 {n} 步\n\n第 {n} 组记录位于分区 **A{n}**，编号 `{}`；\
+                 这里的合计保持在阈值以内，不需要调整。\n\n",
                 n * 4
             )
         })
         .collect()
 }
-
 thread_local! {
     /// The model profile each session was switched to, by session id.
     static SESSION_MODELS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
@@ -280,15 +279,15 @@ impl Demo {
             conversation: Rc::new(RefCell::new(Conversation::from_entries(showcase()))),
             plan: vec![
                 PlanStep {
-                    text: "读取顶面".to_string(),
+                    text: "读取字段".to_string(),
                     status: StepStatus::Done,
                 },
                 PlanStep {
-                    text: "生成孔阵列".to_string(),
+                    text: "生成区域汇总".to_string(),
                     status: StepStatus::InProgress,
                 },
                 PlanStep {
-                    text: "验证壁厚".to_string(),
+                    text: "校验合计".to_string(),
                     status: StepStatus::Pending,
                 },
             ],
@@ -379,30 +378,30 @@ fn store(streaming: Rc<RefCell<Conversation>>) -> SessionStore<Demo> {
     SessionStore::new(
         vec![
             Project {
-                id: ProjectId::new("bracket"),
-                name: "支架".to_string(),
+                id: ProjectId::new("workspace"),
+                name: "工作区".to_string(),
                 sessions: vec![
-                    Demo::new("s1", "支架开孔方案", SessionStatus::AwaitingUser),
-                    Demo::new("s2", "倒角待确认", SessionStatus::AwaitingUser),
+                    Demo::new("s1", "销售汇总方案", SessionStatus::AwaitingUser),
+                    Demo::new("s2", "字段映射待确认", SessionStatus::AwaitingUser),
                     Demo {
                         conversation: streaming,
-                        ..Demo::new("s3", "法兰初稿（流式）", SessionStatus::Running)
+                        ..Demo::new("s3", "月度汇总（流式）", SessionStatus::Running)
                     },
                     Demo {
                         conversation: Rc::new(RefCell::new(Conversation::from_entries(vec![
-                            Entry::user(1, "检查所有孔的壁厚。"),
-                            Entry::error(2, "壁厚检查超时", "求解器 30 秒内没有应答").retryable(),
+                            Entry::user(1, "检查各区域合计。"),
+                            Entry::error(2, "合计校验超时", "校验器 30 秒内没有应答").retryable(),
                         ]))),
-                        ..Demo::new("s5", "壁厚检查出错", SessionStatus::Error)
+                        ..Demo::new("s5", "合计校验出错", SessionStatus::Error)
                     },
-                    Demo::new("s4", "加强筋待确认", SessionStatus::AwaitingUser),
+                    Demo::new("s4", "分组规则待确认", SessionStatus::AwaitingUser),
                     Demo {
                         idle_hours: 5,
-                        ..Demo::new("s6", "圆角方案", SessionStatus::Idle)
+                        ..Demo::new("s6", "周报方案", SessionStatus::Idle)
                     },
                     Demo {
                         idle_hours: 200,
-                        ..Demo::new("s7", "上周的草图", SessionStatus::Idle)
+                        ..Demo::new("s7", "上周的记录", SessionStatus::Idle)
                     },
                     Demo {
                         idle_hours: 900,
@@ -412,19 +411,18 @@ fn store(streaming: Rc<RefCell<Conversation>>) -> SessionStore<Demo> {
                 session_index: Some(SessionId::new("s1")),
             },
             Project {
-                id: ProjectId::new("housing"),
-                name: "壳体".to_string(),
-                sessions: vec![Demo::new("h1", "壳体抽壳", SessionStatus::Idle)],
+                id: ProjectId::new("archive"),
+                name: "归档".to_string(),
+                sessions: vec![Demo::new("h1", "历史汇总", SessionStatus::Idle)],
                 session_index: Some(SessionId::new("h1")),
             },
         ],
-        ProjectId::new("bracket"),
+        ProjectId::new("workspace"),
     )
 }
 
-/// What the hole pattern changed, long enough to fold.
-const PATTERN_DIFF: &str = "--- Body1\n+++ Body1\n@@ features @@\n Extrude1\n Fillet1\n+HolePattern1\n@@ HolePattern1 @@\n+face: Body1.TopFace\n+count: 4\n+pitch: 40\n+diameter: 6.6\n+depth: through\n+Hole1: (20, 20)\n+Hole2: (60, 20)\n+Hole3: (20, 60)\n+Hole4: (60, 60)\n@@ Body1 @@\n-volume: 48000 mm3\n+volume: 47316 mm3\n-mass: 376.8 g\n+mass: 371.4 g";
-
+/// What the summary update changed, long enough to fold.
+const SUMMARY_DIFF: &str = "--- Sheet1\n+++ Sheet1\n@@ tables @@\n Raw\n+Summary\n@@ Summary @@\n+sheet: Sheet1.Summary\n+group: region\n+rows: 4\n+total: 120\n+Group1: East\n+Group2: West\n+Group3: North\n+Group4: South\n@@ Sheet1 @@\n-rows: 12800\n+rows: 12000\n-total: 376.8\n+total: 371.4";
 fn main() {
     let config = nanobot_boot::settings::user_config_dir("shell_demo");
     nanobot_boot::diagnostics::init(&config, "nanobot-ui shell demo");
@@ -506,22 +504,22 @@ fn main() {
                 });
                 shell.set_on_new_session(|| log::info!("new session"));
                 shell.add_command(
-                    nanobot_ui::Command::new("demo.export", "导出 STEP（演示命令）"),
+                    nanobot_ui::Command::new("demo.export", "导出报告（演示命令）"),
                     || log::info!("export"),
                 );
                 // The product's vocabulary: its objects for @, its commands for /.
                 shell.set_completions(|sigil, query| {
                     let all: &[(&str, &str, &str)] = match sigil {
                         '@' => &[
-                            ("feature:body1", "Body1", "实体"),
-                            ("feature:body2", "Body2", "实体"),
-                            ("face:top", "TopFace", "Body1 的顶面"),
-                            ("feature:hole3", "Hole3", "孔"),
+                            ("record:sheet1", "Sheet1", "表格"),
+                            ("record:sheet2", "Sheet2", "表格"),
+                            ("field:summary", "Summary", "Sheet1 的汇总表"),
+                            ("record:row3", "Row3", "明细行"),
                         ],
                         _ => &[
                             ("clear", "clear", "清空对话"),
                             ("compact", "compact", "压缩上下文"),
-                            ("export", "export", "导出当前设计"),
+                            ("export", "export", "导出当前报告"),
                         ],
                     };
                     let query = query.to_lowercase();
@@ -565,7 +563,7 @@ fn main() {
                     if let Some(talk) = talks.get(id.as_str()) {
                         let mut talk = talk.borrow_mut();
                         talk.entries.retain(|entry| entry.seq < seq);
-                        talk.entries.push(Entry::assistant(seq, "重试后通过：所有孔的壁厚不小于 3 mm。"));
+                        talk.entries.push(Entry::assistant(seq, "重试后通过：各区域合计误差在 0.1% 以内。"));
                     }
                 });
                 shell.set_on_permission_mode(|mode| log::info!("permission mode: {mode:?}"));
@@ -583,8 +581,8 @@ fn main() {
                         let at = tick.get() + 1;
                         let written = at.saturating_sub(TOOL) * 12;
                         tick.set(if written > total + 12 * 150 { 0 } else { at });
-                        let mut entries = vec![Entry::user(1, "给法兰布置螺栓孔，逐个说明。")];
-                        let thought = "先看法兰的外径和螺栓圆直径。";
+                        let mut entries = vec![Entry::user(1, "按区域汇总所有记录，逐项说明。")];
+                        let thought = "先看源表的字段和区域分布。";
                         if at < THINK {
                             entries.push(Entry::thinking(2, thought, None));
                         } else {
@@ -593,7 +591,7 @@ fn main() {
                                 if at < TOOL { ToolStatus::Running } else { ToolStatus::Done };
                             entries.push(Entry::tool(
                                 3,
-                                ToolCall::new(ToolKind::Read, "read_feature(Flange1)", status),
+                                ToolCall::new(ToolKind::Read, "read_table(Sheet1)", status),
                             ));
                         }
                         if at >= TOOL {

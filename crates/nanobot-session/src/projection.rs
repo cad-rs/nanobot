@@ -1,5 +1,4 @@
-//! Projection: derive model-visible messages from the event log
-//! (design-harness 10.5).
+//! Projection: derive model-visible messages from the event log.
 //!
 //! "Model-visible means logged." Only these event types enter model history:
 //! - `user/message`
@@ -8,7 +7,7 @@
 //! - `plan/rejected` (model needs to know a plan was rejected and why)
 //!
 //! All other events (`plan/*` except rejected, `check/*`, `approval/*`,
-//! `turn/*`, `step/*`, `geometry/*`, `request/header`) serve UI replay and
+//! `turn/*`, `step/*`, `session/*`, `request/header`) serve UI replay and
 //! audit only.
 //!
 //! ## Compaction

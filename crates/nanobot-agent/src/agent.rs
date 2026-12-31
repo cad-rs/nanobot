@@ -1,4 +1,4 @@
-//! Agent handle and turn/step driver (design-harness 10.5).
+//! Agent handle and turn/step driver.
 //!
 //! The `Agent` handle is the primary interface for driving the agent loop.
 //! It owns the session, LLM runtime, tool pipeline, inbox, and cancellation
@@ -16,7 +16,7 @@
 //!
 //! ## Plan state machine
 //!
-//! The agent loop drives the plan lifecycle (design-harness 14.3):
+//! The agent loop drives the plan lifecycle:
 //! ```text
 //! Proposed -> Executing -> Verifying -> Settled
 //!                                \-> Contingent
@@ -98,7 +98,7 @@ impl WriteOutcome {
 ///
 /// The plan-verifier's verdict: the prose notes, the raw measurements the
 /// checks recorded, and the scorer version that graded them — the regrade
-/// surface (design-harness 22.8): events carry the numbers, not just an
+/// surface: events carry the numbers, not just an
 /// aggregate count.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GradeVerdict {
@@ -185,9 +185,9 @@ pub trait ToolExecutor: Send + Sync {
     fn execute(&self, name: &str, arguments: &serde_json::Value) -> String;
 
     /// A description of the subject this executor operates on, injected into
-    /// the system prompt so the model knows what it is working with (for a CAD
-    /// engine: the feature outline, the resolved parameters, the bounding box
-    /// and the evaluated result). `None` when there is nothing to describe.
+    /// the system prompt so the model knows what it is working with (for
+    /// example, a product engine's current state and key measurements). `None`
+    /// when there is nothing to describe.
     fn describe_subject(&self) -> Option<String> {
         let _ = self;
         None
@@ -218,7 +218,7 @@ pub trait ToolExecutor: Send + Sync {
     }
 
     /// Context messages the last tool call wants appended after its result
-    /// (service notices, screenshots/drawing images). The agent drains this
+    /// (service notices, screenshots/image attachments). The agent drains this
     /// after each execution and injects the messages as the next step's user
     /// message. Executors without deferred context answer an empty list.
     fn take_deferred_context(&self) -> Vec<DeferredContext> {
@@ -277,13 +277,13 @@ struct AgentInner {
     attachment_store: Mutex<Option<Arc<dyn AttachmentStore>>>,
     current_plan: Mutex<Option<Plan>>,
     /// Document state at the moment the current plan began executing, so a
-    /// rejection can roll the work back (design-harness 14.3).
+    /// rejection can roll the work back.
     plan_checkpoint: Mutex<Option<Box<dyn RestorePoint>>>,
     /// Session seq at the moment the current plan began executing; a rejection
     /// rewinds the log to it so the rolled-back work leaves the model history.
     plan_start_seq: Mutex<Option<u32>>,
     /// Hook the app layer uses to run the `prompt/assemble` waterfall, so
-    /// skills can append their persona sections (design-harness 14.2). The
+    /// skills can append their persona sections. The
     /// agent stays free of any plugin type.
     prompt_assembler: Mutex<Option<PromptAssembler>>,
     /// The product's standing instructions (the persona section of the system
@@ -296,7 +296,7 @@ struct AgentInner {
     /// the accounting can be attributed.
     model: Mutex<Option<String>>,
     /// The product's plan grader: grades the declared intent against the
-    /// post-execution state (design-harness 14.3). Absent -> a plan with an
+    /// post-execution state. Absent -> a plan with an
     /// intent passes (nothing to check against).
     plan_verifier: Mutex<Option<Arc<dyn PlanVerifier>>>,
     /// The telemetry context the loop emits its spans through. The default
@@ -712,7 +712,7 @@ impl Agent {
         self.inner.telemetry.lock().unwrap().clone()
     }
 
-    /// The system prompt the model receives this turn (design-harness 14.2).
+    /// The system prompt the model receives this turn.
     ///
     /// Exposed so a caller can show or assert on the context the model is
     /// given; the loop builds it once per turn from the same function.
@@ -720,12 +720,12 @@ impl Agent {
         self.build_system_prompt()
     }
 
-    /// Assemble the turn's system prompt (design-harness 14.2).
+    /// Assemble the turn's system prompt.
     ///
-    /// The document section is what the model would otherwise have no way to
-    /// know: the feature outline, the resolved parameters, the bounding box and
-    /// the evaluated result. The check section carries the latest verdicts so
-    /// the model can see what already failed.
+    /// The subject section is what the model would otherwise have no way to
+    /// know: the product's current state and key measurements. The check
+    /// section carries the latest verdicts so the model can see what already
+    /// failed.
     fn build_system_prompt(&self) -> String {
         // The persona comes from the product when it set one; the built-in
         // default is a fallback, not a framework opinion about the domain.
@@ -813,7 +813,7 @@ impl Agent {
     /// Send a followup message carrying an image, which starts a new turn.
     ///
     /// The image is a data URL (`data:image/png;base64,...`); the model sees it
-    /// as a multi-part user message, which is how a drawing reaches the agent.
+    /// as a multi-part user message, which is how an image reaches the agent.
     pub fn followup_with_image(
         &self,
         message: impl Into<String>,
@@ -977,7 +977,7 @@ impl Agent {
     }
 
     /// Accept the current plan: close it and record the acceptance
-    /// (design-harness 14.3, the decision bar's Accept).
+    /// (the decision bar's Accept).
     ///
     /// Returns whether a plan was open.
     pub fn accept_plan(&self) -> bool {
@@ -1002,7 +1002,7 @@ impl Agent {
     }
 
     /// Reject the current plan: roll the work back and close the plan
-    /// (design-harness 14.3, the decision bar's Reject).
+    /// (the decision bar's Reject).
     ///
     /// The document is restored to the plan's starting checkpoint and the log
     /// is rewound to the plan's starting seq, so the rolled-back work leaves
@@ -1042,7 +1042,7 @@ impl Agent {
     }
 
     /// Send the current plan back to `Drafting`, keeping its context
-    /// (design-harness 14.3, the decision bar's Modify).
+    /// (the decision bar's Modify).
     ///
     /// The next `propose_plan` replaces it. Returns whether a plan was open.
     pub fn modify_plan(&self) -> bool {
@@ -1115,8 +1115,7 @@ impl Agent {
     /// Log a tool call that never executed, and why.
     ///
     /// A refused call is still an event: the model has to know the call did
-    /// not happen, and the audit trail has to carry the refusal
-    /// (design-harness 14.5).
+    /// not happen, and the audit trail has to carry the refusal.
     fn log_unexecuted_call(
         &self,
         id: &str,
@@ -1388,8 +1387,7 @@ impl Agent {
     /// - Criteria missed with `allow_retry` -> the plan goes back to
     ///   `Executing` and the failing measurements come back for the model.
     /// - Criteria missed without `allow_retry` -> `Contingent`: the plan stays
-    ///   alive so a reviewer can still accept, reject or modify it
-    ///   (design-harness 14.3).
+    ///   alive so a reviewer can still accept, reject or modify it.
     fn grade_and_finalize_plan(&self, allow_retry: bool) -> PlanVerdict {
         let plan = {
             let guard = self.inner.current_plan.lock().unwrap();
@@ -1504,7 +1502,7 @@ impl Agent {
 
     /// Run the agent loop until the inbox is empty or the agent is cancelled.
     ///
-    /// Drives the turn/step cycle (design-harness 10.5):
+    /// Drives the turn/step cycle:
     /// ```text
     /// turn/start -> [ step/start -> user/message -> LLM -> step/end ]* -> turn/end
     /// ```

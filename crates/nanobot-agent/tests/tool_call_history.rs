@@ -27,7 +27,7 @@ impl LlmAdapter for RecordingModel {
         let call = self.calls.fetch_add(1, Ordering::SeqCst);
         if call == 0 {
             Box::pin(stream::iter(vec![
-                Ok(StreamChunk::Reasoning(ReasoningBlock::new("check both faces"))),
+                Ok(StreamChunk::Reasoning(ReasoningBlock::new("check both items"))),
                 Ok(StreamChunk::ToolCall(ToolCallDelta {
                     index: 0,
                     id: Some("call-1".into()),
@@ -111,7 +111,7 @@ fn parallel_tool_calls_share_one_assistant_message_and_one_reasoning_block() {
         .collect();
     assert_eq!(ids, vec!["call-1", "call-2"]);
     assert_eq!(assistant.reasoning.len(), 1);
-    assert_eq!(assistant.reasoning[0].text, "check both faces");
+    assert_eq!(assistant.reasoning[0].text, "check both items");
 
     let reasoning_blocks: usize = second
         .messages

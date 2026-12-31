@@ -231,19 +231,19 @@ mod tests {
 
     #[test]
     fn a_mention_starts_wherever_a_word_does() {
-        let text = "cut holes in @Bod";
+        let text = "update rows in @Wit";
         let trigger = trigger_at(text, text.len()).expect("a mention");
         assert_eq!(trigger.sigil, '@');
-        assert_eq!(&text[trigger.range.clone()], "@Bod");
-        assert_eq!(trigger.query, "Bod");
+        assert_eq!(&text[trigger.range.clone()], "@Wit");
+        assert_eq!(trigger.query, "Wit");
 
         assert_eq!(trigger_at("@", 1).unwrap().query, "", "just the sigil lists everything");
-        assert_eq!(trigger_at("see @顶面", "see @顶面".len()).unwrap().query, "顶面");
+        assert_eq!(trigger_at("see @页面", "see @页面".len()).unwrap().query, "页面");
         // The caret decides, not the end of the text.
-        assert_eq!(trigger_at("@Body1 and more", 4).unwrap().query, "Bod");
-        assert_eq!(trigger_at("@Body1 and more", 10), None);
+        assert_eq!(trigger_at("@Widget and more", 4).unwrap().query, "Wid");
+        assert_eq!(trigger_at("@Widget and more", 10), None);
         // A space ends it; an address is not one.
-        assert_eq!(trigger_at("@Body1 ", 7), None);
+        assert_eq!(trigger_at("@Widget ", 8), None);
         assert_eq!(trigger_at("mail a@b", 8), None);
         assert_eq!(trigger_at("", 0), None);
     }

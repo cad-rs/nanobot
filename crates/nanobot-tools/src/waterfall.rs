@@ -1,14 +1,14 @@
-//! Three waterfalls: pre-execute, execute, post-execute (design-harness 10.5).
+//! Three waterfalls: pre-execute, execute, post-execute.
 //!
 //! The tool pipeline is:
 //! 1. **pre-execute**: check tool is registered + validate parameters against
 //!    JSON Schema + check approval requirement -> `Allow` / `Deny`
 //! 2. **execute**: call the tool body (async closure provided by the caller,
-//!    typically wrapping an `harn-engine` dispatch)
+//!    typically wrapping a product engine dispatch)
 //! 3. **post-execute**: lightweight verification hook -> `Accept` / `Replace` / `Block`
 //!
-//! The pipeline owns the dispatch plane (harness kernel side); `harn-engine`
-//! owns execution and transport (AgentSession direct / Worker bridge).
+//! The pipeline owns the dispatch plane (harness kernel side); the product
+//! engine owns execution and transport.
 
 use crate::approval::ApprovalPolicy;
 use crate::error::ToolError;
@@ -121,8 +121,8 @@ impl ToolPipeline {
     /// Execute waterfall: call the tool body.
     ///
     /// The `body` closure is provided by the caller (typically wrapping an
-    /// `harn-engine` dispatch). This keeps `harn-tools` independent of
-    /// `harn-engine`.
+    /// product engine dispatch). This keeps the tool pipeline independent of
+    /// any particular engine.
     pub async fn execute<F, Fut>(
         &self,
         name: &str,

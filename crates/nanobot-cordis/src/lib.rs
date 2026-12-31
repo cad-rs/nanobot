@@ -6,11 +6,8 @@
 //! - `Fiber` — reversible effect tracker with state machine
 //! - `Disposable` — the handle returned by every registration call
 //!
-//! Provenance: this kernel was extracted from the harn design harness
-//! (see `docs/nanobot-architecture.md` in rcad-pro for the framework/product
-//! split and the migration path). The kernel crates are *self-held*: loop,
-//! event log, plan, approval, anchoring and the tool waterfall are product
-//! semantics — replacing them means replacing the product. Commodity parts
+//! The kernel crates are *self-held*: loop, event log, plan, approval,
+//! anchoring and the tool waterfall are framework semantics. Commodity parts
 //! (provider adapters, MCP client, etc.) are borrowed and replaceable.
 //!
 //! No tokio runtime entry; the async runtime is provided by the host

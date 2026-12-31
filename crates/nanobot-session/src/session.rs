@@ -1,4 +1,4 @@
-//! Session: event-sourced design session (design-harness 10.5).
+//! Session: event-sourced design session.
 //!
 //! The event log is the **single source of truth**. Model history is
 //! projected from it via `derive_messages()` — never stored separately.
@@ -127,7 +127,7 @@ impl Session {
     /// Rewind the log to `seq` (inclusive): drop every later event and resume
     /// numbering right after it.
     ///
-    /// This is the design's "会话内 undo 到该位置" (design-harness 14.3): a
+    /// This is the design's "会话内 undo 到该位置": a
     /// rejected plan rewinds the session to where it began, so the rolled-back
     /// work leaves the model's projected history too. The turn and step
     /// counters stay monotonic — sequence numbers are never reused.
@@ -144,7 +144,7 @@ impl Session {
     }
 
     /// Persist the log to `path`, rewriting the whole file after every append
-    /// (design-harness 10.5: MVP uses full-snapshot writes).
+    /// (MVP uses full-snapshot writes).
     ///
     /// Writes the current log immediately, so a session has a file from the
     /// moment it is bound. The callback holds only a weak reference to the
@@ -197,7 +197,7 @@ impl Session {
         })
     }
 
-    /// Append one audit record per tool call to `path` (design-harness 14.5).
+    /// Append one audit record per tool call to `path`.
     ///
     /// The audit side log is the project's trail of *what was attempted*: it
     /// carries every call, including the ones that were refused or rolled back

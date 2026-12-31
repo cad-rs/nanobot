@@ -1,5 +1,5 @@
 //! BlockAssembler: reassembles a StreamChunk stream into complete response
-//! blocks (design-harness 10.5).
+//! blocks.
 //!
 //! The accumulator is fed chunks one at a time (e.g. from a
 //! `Stream<Item = Result<StreamChunk, LlmError>>`).

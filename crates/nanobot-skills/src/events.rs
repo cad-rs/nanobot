@@ -1,4 +1,4 @@
-//! Event payload types for skill waterfalls (design-harness M3).
+//! Event payload types for skill waterfalls.
 //!
 //! These types are used as payloads in the `nanobot-cordis` event bus.
 //! The skill runner registers waterfall and serial listeners that produce
@@ -55,7 +55,7 @@ mod tests {
     #[test]
     fn prompt_assemble_clone() {
         let p = PromptAssemble {
-            system_prompt: "You are a CAD assistant.".into(),
+            system_prompt: "You are a helpful assistant.".into(),
         };
         let q = p.clone();
         assert_eq!(p, q);

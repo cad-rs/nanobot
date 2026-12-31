@@ -1,4 +1,4 @@
-//! Skill manifest types and TOML parsing (design-harness M3).
+//! Skill manifest types and TOML parsing.
 //!
 //! A skill manifest is a `skill.toml` file that declares:
 //! - Package identity (name, version, api_version)
@@ -179,48 +179,48 @@ mod tests {
 
     const VALID_MANIFEST: &str = r#"
 [package]
-name = "sheet-metal-bracket"
+name = "meeting-notes"
 version = "0.2.1"
 api_version = 1
 
 [permissions]
-tools = ["add_feature", "set_parameter", "what_if", "rebuild"]
+tools = ["read_record", "update_record", "validate", "render"]
 knowledge_query = true
 file_io = false
 
 [skill]
-intent = "Design a manufacturable sheet-metal mounting bracket"
-scene = "brackets, mounts, fixtures"
+intent = "Draft a structured project note from source records"
+scene = "notes, summaries, reports"
 
 [skill.inputs]
-required = ["material", "thickness_mm", "mounting_points", "load_case"]
-optional = ["surface_treatment"]
+required = ["topic", "audience", "sections", "tone"]
+optional = ["length_limit"]
 
 [[skill.steps]]
-ask = "material, thickness"
+ask = "topic, audience"
 
 [[skill.steps]]
-tool = "add_feature"
-type_id = "flange"
+tool = "update_record"
+type_id = "summary"
 params_ref = "derived"
 
 [[skill.steps]]
-check = "rule_set:bend-rules"
+check = "rule_set:format-rules"
 
 [[skill.steps]]
-check = "tool:rebuild"
-expect = { manifold = true }
+check = "tool:validate"
+expect = { complete = true }
 
 on_failure = "ask"
 
 [validation]
-cases = ["cases/m8-bracket.json", "cases/l-bracket.json"]
+cases = ["cases/weekly-note.json", "cases/release-note.json"]
 "#;
 
     #[test]
     fn parse_valid_manifest() {
         let manifest = SkillManifest::from_toml(VALID_MANIFEST).unwrap();
-        assert_eq!(manifest.package.name, "sheet-metal-bracket");
+        assert_eq!(manifest.package.name, "meeting-notes");
         assert_eq!(manifest.package.version, "0.2.1");
         assert_eq!(manifest.package.api_version, 1);
         assert_eq!(manifest.permissions.tools.len(), 4);
@@ -288,10 +288,10 @@ scene = "test"
     #[test]
     fn step_ask_variant() {
         let step = SkillStep::Ask {
-            ask: "material".into(),
+            ask: "topic".into(),
         };
         match step {
-            SkillStep::Ask { ask } => assert_eq!(ask, "material"),
+            SkillStep::Ask { ask } => assert_eq!(ask, "topic"),
             _ => panic!("wrong variant"),
         }
     }
@@ -299,8 +299,8 @@ scene = "test"
     #[test]
     fn step_tool_variant() {
         let step = SkillStep::Tool {
-            tool: "add_feature".into(),
-            type_id: Some("flange".into()),
+            tool: "update_record".into(),
+            type_id: Some("summary".into()),
             params_ref: Some("derived".into()),
         };
         match step {
@@ -309,8 +309,8 @@ scene = "test"
                 type_id,
                 params_ref,
             } => {
-                assert_eq!(tool, "add_feature");
-                assert_eq!(type_id.as_deref(), Some("flange"));
+                assert_eq!(tool, "update_record");
+                assert_eq!(type_id.as_deref(), Some("summary"));
                 assert_eq!(params_ref.as_deref(), Some("derived"));
             }
             _ => panic!("wrong variant"),

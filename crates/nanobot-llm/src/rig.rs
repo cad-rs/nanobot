@@ -1,5 +1,5 @@
 //! Rig-backed provider adapter: the HTTP/provider layer lives behind the
-//! [`LlmAdapter`] seam (design-harness 10.5).
+//! [`LlmAdapter`] seam.
 //!
 //! `rig-core` owns every wire detail (SSE framing, tool-call deltas, usage
 //! chunks, finish reasons, retries classification, provider dialects); this
@@ -483,8 +483,8 @@ fn tool_name(name: &str) -> ToolName {
 const PROVIDER_TOOL_NAME_MAX: usize = 64;
 
 /// Rewrite a canonical tool name into the character set provider APIs accept
-/// (`^[a-zA-Z0-9_-]+$`). Dots are the common offender: rcads's `document.verify`
-/// becomes `document_verify` on the wire.
+/// (`^[a-zA-Z0-9_-]+$`). Dots are the common offender: a product's `record.read`
+/// becomes `record_read` on the wire.
 fn sanitize_tool_name(name: &str) -> String {
     let mut out: String = name
         .chars()
@@ -507,7 +507,7 @@ fn sanitize_tool_name(name: &str) -> String {
 
 /// Canonical harness tool names <-> provider wire names for one request.
 ///
-/// The harness speaks dotted names (`document.verify`); several providers
+/// The harness speaks dotted names (`record.read`); several providers
 /// reject anything outside `[A-Za-z0-9_-]` for the whole request. Aliases are
 /// assigned deterministically per request and mapped back on every tool call
 /// the provider streams, so the harness only ever sees its own names.
@@ -779,7 +779,7 @@ mod tests {
     #[test]
     fn a_user_image_is_carried_as_an_image_url_part() {
         let (rig, _) = to_completion_request(request(vec![Message::user_with_image(
-            "read the drawing",
+            "read the image",
             "data:image/png;base64,AAAA",
         )]))
         .expect("converted");
@@ -882,19 +882,19 @@ mod tests {
 
     #[test]
     fn dotted_tool_names_are_aliased_for_the_provider_and_mapped_back() {
-        let message = Message::tool_call("call_1", "document.verify", "{}");
+        let message = Message::tool_call("call_1", "record.read", "{}");
         let (rig, names) = to_completion_request(LlmRequest {
             model: "m".into(),
             messages: vec![message, Message::tool_result("call_1", "{}")],
             tools: vec![
                 crate::adapter::ToolDefinition {
-                    name: "document.verify".into(),
-                    description: "verify".into(),
+                    name: "record.read".into(),
+                    description: "read a record".into(),
                     parameters_schema: serde_json::json!({"type": "object"}),
                 },
                 crate::adapter::ToolDefinition {
-                    name: "add_feature".into(),
-                    description: "add".into(),
+                    name: "create_item".into(),
+                    description: "create an item".into(),
                     parameters_schema: serde_json::json!({"type": "object"}),
                 },
             ],
@@ -904,26 +904,26 @@ mod tests {
         .expect("converted");
 
         assert_eq!(rig.tools.len(), 2);
-        assert_eq!(rig.tools[0].name.as_str(), "document_verify");
-        assert_eq!(rig.tools[1].name.as_str(), "add_feature");
+        assert_eq!(rig.tools[0].name.as_str(), "record_read");
+        assert_eq!(rig.tools[1].name.as_str(), "create_item");
         let RigMessage::Assistant(turn) = &*rig.chat_history[0] else {
             panic!("expected an assistant message");
         };
         let AssistantContent::ToolCall(call) = &turn.content[0] else {
             panic!("expected a tool call");
         };
-        assert_eq!(call.function.name.as_str(), "document_verify");
+        assert_eq!(call.function.name.as_str(), "record_read");
         let RigMessage::User { content } = &*rig.chat_history[1] else {
             panic!("expected a tool result");
         };
         let UserContent::ToolResult(result) = &content[0] else {
             panic!("expected a tool result part");
         };
-        assert_eq!(result.name.as_str(), "document_verify");
-        assert_eq!(names.canonical("document_verify"), "document.verify");
-        assert_eq!(names.canonical("add_feature"), "add_feature");
+        assert_eq!(result.name.as_str(), "record_read");
+        assert_eq!(names.canonical("record_read"), "record.read");
+        assert_eq!(names.canonical("create_item"), "create_item");
         // The alias never collides with a real underscore tool name.
-        assert_eq!(names.wire("document.verify"), "document_verify");
+        assert_eq!(names.wire("record.read"), "record_read");
     }
 
     #[test]
@@ -933,12 +933,12 @@ mod tests {
             messages: vec![Message::user("hi")],
             tools: vec![
                 crate::adapter::ToolDefinition {
-                    name: "document.verify".into(),
+                    name: "record.read".into(),
                     description: "a".into(),
                     parameters_schema: serde_json::json!({"type": "object"}),
                 },
                 crate::adapter::ToolDefinition {
-                    name: "document_verify".into(),
+                    name: "record_read".into(),
                     description: "b".into(),
                     parameters_schema: serde_json::json!({"type": "object"}),
                 },
@@ -947,10 +947,10 @@ mod tests {
             max_tokens: None,
         })
         .expect("converted");
-        assert_eq!(rig.tools[0].name.as_str(), "document_verify");
-        assert_eq!(rig.tools[1].name.as_str(), "document_verify_2");
-        assert_eq!(names.canonical("document_verify"), "document.verify");
-        assert_eq!(names.canonical("document_verify_2"), "document_verify");
+        assert_eq!(rig.tools[0].name.as_str(), "record_read");
+        assert_eq!(rig.tools[1].name.as_str(), "record_read_2");
+        assert_eq!(names.canonical("record_read"), "record.read");
+        assert_eq!(names.canonical("record_read_2"), "record_read");
     }
 
     #[test]

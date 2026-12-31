@@ -19,7 +19,7 @@
 //!   `plan/contingent`, `plan/clarify`
 //! - Verification: `check/run`, `check/result`
 //! - Approval: `approval/request`, `approval/decision`
-//! - Domain-neutral: `geometry/revision`, `session/forked`, `request/header`
+//! - Session/request: `session/forked`, `request/header`
 //!
 //! Domain-specific events ride in [`SessionEvent::Extension`] — the framework
 //! stores and replays them opaquely, and the product projects them into its

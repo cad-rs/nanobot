@@ -8,9 +8,9 @@ skill runner, assembly, and the gpui workbench with scripted plugins and a wgpu
 render slot. A harness product supplies the domain engine, its tool set, its
 project container and its skills — and gets a runnable harness.
 
-> Design and migration path: `docs/design.md` in this repository (migrated
-> from rcad-pro's `docs/nanobot-architecture.md`). Extracted from the harn
-> design harness; rcad-pro consumes this repository as a git submodule.
+> Design notes live in `docs/design.md`. The framework is standalone; a
+> product consumes it as a git dependency or submodule and supplies its own
+> domain engine, tools, verifier, project vocabulary and persona.
 
 ## Status
 
@@ -18,11 +18,11 @@ Extraction is incremental. See the migration path in the design doc:
 
 | crate | state |
 |---|---|
-| `nanobot-cordis` | **landed** — plugin kernel (moved from `harn-cordis`, zero deps) |
-| `nanobot-llm` | **landed** — LLM adapter seam (moved from `harn-llm`); provider wires are `rig-core`-backed behind `LlmAdapter` |
+| `nanobot-cordis` | **landed** — plugin kernel (zero deps) |
+| `nanobot-llm` | **landed** — LLM adapter seam; provider wires are `rig-core`-backed behind `LlmAdapter` |
 | `nanobot-session` | **landed** — event log + seq + projection + JSONL + fork; base vocabulary + `Extension` for product events; `hydrate()` for build-time log recovery; atomic snapshot writes (`atomic::write`) |
 | `nanobot-tools` | **landed** — ToolRegistry + three waterfalls + ApprovalPolicy + generalized ToolContract |
-| `nanobot-agent` | **landed** — turn/step loop, plan state machine, PlanVerifier seam |
+| `nanobot-agent` | **landed** — turn/step loop, plan state machine, PlanVerifier seam, domain-neutral default persona |
 | `nanobot-skills` | **landed** — skill runner (manifest -> listeners), ships no skills |
 | `nanobot-boot` | **landed** — `Harness`/`HarnessBuilder` assembly, `harness.toml` identity, CLI modes (`--selfcheck` / `--selfcheck-crash` / `--agent-smoke` / `--agent-run` / `--smoke`), probe-style selfcheck with the three-phase crash-recovery probe, generic project container (`ProjectPaths` / `Manifest` / `Project`); atomic settings and manifest saves; `diagnostics` (rolling log file, panic crash reports, plain-text export, opt-in `CrashReporter`); `RefreshSchedule` + `SessionGrace` (when to re-check entitlements, and a lapse never closing what is in use) |
 | `nanobot-rhai` | **landed** — Rhai script plugin host: `plugin.toml` manifest plus an entry point that declares panels / views / commands / toolbar items; loading is isolated, so a bad plugin never stops the others; a manifest's `requires` gates a plugin on the user's capabilities before its script runs |
@@ -49,20 +49,18 @@ presentation, input routing, the `ViewportSlot` contract) is the shared
 `gpui-gpu-view` crate from the independent `product-kit` repo, consumed as a
 Cargo git dependency — the same slot the workbench framework uses.
 
-The kernel crates are **GUI-free**: no `gpui`, no `wgpu`, no `rcad-*`, no `harn-*`.
-That is enforced by `tools/nanobot-vendor-check.py` in rcad-pro (design §3.2),
-and it is what lets the kernel serve a CLI, a test, or an MCP server without
-dragging a UI along. The shell layer (`nanobot-rhai` / `nanobot-ui`, plus the
+The kernel crates are **GUI-free and domain-free**: no `gpui`, no `wgpu`, no
+product UI or domain crates. That lets the kernel serve a CLI, a test, or an
+MCP server without dragging a UI or a domain along. The shell layer (`nanobot-rhai` / `nanobot-ui`, plus the
 shared `gpui-gpu-view` slot) is the only place gpui and wgpu appear.
 
 The gpui stack is [gpui-fast](https://github.com/longbridge/gpui-fast) at a
-pinned commit, `gpui-component` 0.9 from crates.io and `gpui-rhai` 0.4.2 — the
-same stack and the same pins as `cad-rs/workbench-rs`, so one gpui core serves
-both workspaces. `.vendor/` holds only what makes that resolve: the `gpui-pre`
-re-export shims and the patched `gpui-rhai`, a copy of workbench-rs's — see
-`.vendor/README.md`. nanobot's own `[patch.crates-io]` table supplies them for
-standalone builds; a consuming workspace carries the same table. gpui-fast and
-wgpu are git dependencies, fetched with the git CLI (`.cargo/config.toml`).
+pinned commit, `gpui-component` 0.9 from crates.io and `gpui-rhai` 0.4.2.
+`.vendor/` holds the shims and patched `gpui-rhai` needed to resolve that
+stack — see `.vendor/README.md`. nanobot's own `[patch.crates-io]` table
+supplies them for standalone builds; a consuming workspace carries the same
+table. gpui-fast and wgpu are git dependencies, fetched with the git CLI
+(`.cargo/config.toml`).
 
 ## Develop
 

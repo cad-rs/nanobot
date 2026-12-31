@@ -1,4 +1,4 @@
-//! Context: named service repository with parent-child scoping (design-harness 10.5).
+//! Context: named service repository with parent-child scoping.
 //!
 //! `Context` is the root of the plugin system. It provides:
 //! - Named service registration and lookup (`provide` / `get_named`)

@@ -347,10 +347,9 @@ pub struct HarnessShell<S: SessionView> {
     on_save: Option<SessionCallback>,
     on_load: Option<SessionCallback>,
     on_import: Option<SessionCallback>,
-    /// Hands the current project to the creator desktop app (the manual-CAD
-    /// counterpart). The shell has no project path, so the app layer resolves
-    /// which member document to open.
-    on_open_in_creator: Option<SessionCallback>,
+    /// Hands the current project to an external product action. The shell has
+    /// no product-specific knowledge, so the app layer resolves what to open.
+    on_open_external: Option<SessionCallback>,
     /// Keeps the composer's submit subscription alive.
     _composer_sub: Option<Subscription>,
     /// Keeps the candidate list's hold on its keys alive.
@@ -490,7 +489,7 @@ impl<S: SessionView> HarnessShell<S> {
             on_save: None,
             on_load: None,
             on_import: None,
-            on_open_in_creator: None,
+            on_open_external: None,
             _composer_sub: None,
             _completion_keys: None,
             selected_entity: None,
@@ -822,14 +821,13 @@ impl<S: SessionView> HarnessShell<S> {
         self.on_import = Some(Rc::new(callback));
     }
 
-    /// Opens the current project in the creator desktop app. The shell only
-    /// knows the session, so the app layer resolves the project's member
-    /// document and hands it over.
-    pub fn set_on_open_in_creator<F>(&mut self, callback: F)
+    /// Runs the product's external-open action for the current project. The
+    /// shell only knows the session, so the app layer resolves the target.
+    pub fn set_on_open_external<F>(&mut self, callback: F)
     where
         F: Fn(&SessionId) + 'static,
     {
-        self.on_open_in_creator = Some(Rc::new(callback));
+        self.on_open_external = Some(Rc::new(callback));
     }
 
     /// Registers the export arm: called with the storage registry when the
@@ -1092,7 +1090,7 @@ impl<S: SessionView> HarnessShell<S> {
         self.selected_block
     }
 
-    /// Sets the geometry calculation progress. `(current, total)` or `None`.
+    /// Sets the task progress. `(current, total)` or `None`.
     pub fn set_progress(&mut self, progress: Option<(u32, u32)>) {
         if let Some(ref mut ws) = self.workspace {
             ws.set_progress(progress);
@@ -1737,10 +1735,10 @@ impl<S: SessionView> HarnessShell<S> {
             ("harness-redo", Icon::Redo, "shell.redo", &self.on_redo),
             ("harness-import", Icon::Import, "shell.import", &self.on_import),
             (
-                "harness-open-in-creator",
+                "harness-open-external",
                 Icon::External,
-                "shell.creator",
-                &self.on_open_in_creator,
+                "shell.open_external",
+                &self.on_open_external,
             ),
         ];
         let picker_sources = self.storage.in_app_sources();

@@ -1,10 +1,11 @@
 //! The shared Supabase account provider: the one account system every
 //! deployed product signs in with.
 //!
-//! `harn` web reads the session `web-console` wrote (same origin); `harn`
-//! desktop runs Supabase's authorization-code + PKCE flow against a loopback
-//! redirect. Both come from [`product_kit::supabase::SupabaseAccount`], which
-//! this provider only maps onto the framework's [`AccountProvider`] seam.
+//! A product web build reads the session the console wrote (same origin); a
+//! product desktop build runs Supabase's authorization-code + PKCE flow
+//! against a loopback redirect. Both come from
+//! [`product_kit::supabase::SupabaseAccount`], which this provider only maps
+//! onto the framework's [`AccountProvider`] seam.
 //!
 //! Signing in is the product's business (the framework never authenticates):
 //! the product calls [`SupabaseProvider::begin_sign_in`], opens

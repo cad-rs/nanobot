@@ -1203,13 +1203,13 @@ mod tests {
             ..item(id)
         };
         let store = store(vec![
-            ("p1", vec![named("a", "Bracket holes"), named("b", "Flange draft")]),
-            ("p2", vec![named("c", "Housing shell")]),
-            ("p3", vec![named("d", "bracket chamfer")]),
+            ("p1", vec![named("a", "Report rows"), named("b", "Ledger draft")]),
+            ("p2", vec![named("c", "Housing notes")]),
+            ("p3", vec![named("d", "report layout")]),
         ]);
         let mut view = View::all(&store);
         view.expanded.clear();
-        view.filter = "  BRACKET ".to_string();
+        view.filter = "  REPORT ".to_string();
         // Folded projects open, the "earlier" fold does not apply, and a
         // project with nothing left is not shown.
         assert_eq!(brief(&view.rows(&store, None)), ["P:p1", "S:a", "P:p3", "S:d"]);

@@ -26,7 +26,7 @@ fn a_panic_leaves_a_report_and_the_log_reaches_the_file() {
     assert!(take_unseen_crash_reports(&dir).is_empty());
     let panicked = std::thread::Builder::new()
         .name("worker".to_string())
-        .spawn(|| panic!("the mesher gave up"))
+        .spawn(|| panic!("the worker gave up"))
         .unwrap()
         .join();
     assert!(panicked.is_err());
@@ -37,7 +37,7 @@ fn a_panic_leaves_a_report_and_the_log_reaches_the_file() {
     assert!(crash.starts_with("Acme Designer 2.1, "));
     assert!(crash.contains("Thread worker panicked at "));
     assert!(crash.contains("diagnostics.rs"), "the location is there");
-    assert!(crash.contains("the mesher gave up"));
+    assert!(crash.contains("the worker gave up"));
     assert!(crash.contains("Backtrace:"));
     assert!(crash.contains("disk nearly full"), "the end of the log is attached");
 
@@ -50,7 +50,7 @@ fn a_panic_leaves_a_report_and_the_log_reaches_the_file() {
         settings: None,
         sections: Vec::new(),
     });
-    assert!(text.contains("the mesher gave up"));
+    assert!(text.contains("the worker gave up"));
     assert!(text.contains("ERROR nanobot: Thread worker panicked"));
 
     let _ = std::fs::remove_dir_all(&dir);

@@ -16,12 +16,10 @@ fn default_persona_is_domain_neutral_and_product_persona_overrides() {
     let agent = Agent::new(Session::new("persona"), LlmRuntime::new(), pipeline);
     let prompt = agent.system_prompt();
     let lowered = prompt.to_ascii_lowercase();
-    assert!(!lowered.contains("harn"), "{prompt}");
-    assert!(!lowered.contains("cad"), "{prompt}");
+    assert!(!lowered.contains("accounting"), "{prompt}");
+    assert!(!lowered.contains("tax"), "{prompt}");
     assert!(lowered.contains("tools"), "{prompt}");
 
-    agent.set_persona("You are harn, a CAD design agent working on one open part document.");
-    assert!(agent
-        .system_prompt()
-        .starts_with("You are harn, a CAD design agent"));
+    agent.set_persona("You are a tax assistant working on one return.");
+    assert!(agent.system_prompt().starts_with("You are a tax assistant"));
 }

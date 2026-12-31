@@ -1,6 +1,6 @@
 # 十余款 coding harness 的界面收敛出 nanobot 重构蓝图
 
-2026 年的开源 coding harness 在界面上已经收敛到同一副骨架：**左侧会话列表 | 单列对话流 | 贴着输入框的"待决动作区" | 输入框下方一行环境状态 | 右侧可开合的工作区窗格**，而 nanobot 现有的"会话列表 | 会话工作区 | 产品视口 | 面板 dock"恰好就是这副骨架把"右侧工作区窗格"换成 3D 视口的版本，因此重构的重点不是换布局范式，而是把四件事做对：工具调用的两级密度（只读操作压成一行、有副作用的才成卡片）、离输入光标最近的审批与排队区、显式的回合状态机与会话状态徽标、以及随宽度折叠的断点规则。Zed 的 agent panel 是最接近 nanobot 技术栈的参照，它在 2026-04 把线程历史与导航整体移出面板、放进 Threads Sidebar，面板只剩"工具栏 → 虚拟列表 → 活动栏 → 输入框"四层（[parallel-agents.md](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/docs/src/ai/parallel-agents.md)）；但 Zed 的 `agent_ui`、`ui`、`markdown`、`editor`、`terminal_view` 全部是 GPL-3.0-or-later，只有 `gpui` 是 Apache-2.0（[agent_ui/Cargo.toml](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/agent_ui/Cargo.toml)、[gpui/Cargo.toml](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/Cargo.toml)），MIT 许可的 nanobot 只能照搬其规格与交互，不能拷代码。真正的分歧集中在三处：忙时发消息默认是排队还是插话（steer）、审批是逐条确认还是"模式拨盘 + 风险分级"乃至完全不问、回退是"编辑旧消息"还是"代码与对话可分别恢复的检查点"。本报告对每个分歧给出 nanobot 的取舍建议，并把所有建议明确标为本报告的推断；调研没查到的内容单列在"未覆盖 / 待确认"一节，没有补写。需要提前说明的一点是：所有被调研对象都以代码仓库和 git 为语境，**没有任何一款面向 CAD 这类"设计类"产品**，因此视口并排、原生 surface 遮挡、非 git 的文档级检查点这三块没有现成先例，只能由相邻模式推导。
+2026 年的开源 coding harness 在界面上已经收敛到同一副骨架：**左侧会话列表 | 单列对话流 | 贴着输入框的"待决动作区" | 输入框下方一行环境状态 | 右侧可开合的工作区窗格**，而 nanobot 现有的"会话列表 | 会话工作区 | 产品视口 | 面板 dock"恰好就是这副骨架把"右侧工作区窗格"换成产品视口的版本，因此重构的重点不是换布局范式，而是把四件事做对：工具调用的两级密度（只读操作压成一行、有副作用的才成卡片）、离输入光标最近的审批与排队区、显式的回合状态机与会话状态徽标、以及随宽度折叠的断点规则。Zed 的 agent panel 是最接近 nanobot 技术栈的参照，它在 2026-04 把线程历史与导航整体移出面板、放进 Threads Sidebar，面板只剩"工具栏 → 虚拟列表 → 活动栏 → 输入框"四层（[parallel-agents.md](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/docs/src/ai/parallel-agents.md)）；但 Zed 的 `agent_ui`、`ui`、`markdown`、`editor`、`terminal_view` 全部是 GPL-3.0-or-later，只有 `gpui` 是 Apache-2.0（[agent_ui/Cargo.toml](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/agent_ui/Cargo.toml)、[gpui/Cargo.toml](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/gpui/Cargo.toml)），MIT 许可的 nanobot 只能照搬其规格与交互，不能拷代码。真正的分歧集中在三处：忙时发消息默认是排队还是插话（steer）、审批是逐条确认还是"模式拨盘 + 风险分级"乃至完全不问、回退是"编辑旧消息"还是"代码与对话可分别恢复的检查点"。本报告对每个分歧给出 nanobot 的取舍建议，并把所有建议明确标为本报告的推断；调研没查到的内容单列在"未覆盖 / 待确认"一节，没有补写。需要提前说明的一点是：所有被调研对象都以代码仓库和 git 为语境，**没有任何一款面向设计/建模类产品**，因此视口并排、原生 surface 遮挡、非 git 的文档级检查点这三块没有现成先例，只能由相邻模式推导。
 
 ## 版本基线：三个被点名的项目在 2026 年已经停更或换了形态
 
@@ -250,7 +250,7 @@ Claude Code desktop 的 pane 可拖动、调宽、最小化、弹出为独立窗
 
 ### 交互规范：排队优先、三选项审批、按用户消息回退
 
-**按键表。** 下表是建议的默认键位，尽量与 Zed 的 Windows 键位和跨工具通行约定一致，以降低迁移成本。总规则采纳 Codewhale 的明文约定：可打印字符永远进入输入框，全局快捷键全部带修饰键。所有键位应可配置，并像 Zed 那样把键位画在对应按钮与 tooltip 上。需要注意 CAD 视口自身通常占用大量裸字母与鼠标组合键，视口聚焦时的键位冲突没有调研依据，需单独设计 key context。
+**按键表。** 下表是建议的默认键位，尽量与 Zed 的 Windows 键位和跨工具通行约定一致，以降低迁移成本。总规则采纳 Codewhale 的明文约定：可打印字符永远进入输入框，全局快捷键全部带修饰键。所有键位应可配置，并像 Zed 那样把键位画在对应按钮与 tooltip 上。需要注意领域视口自身通常占用大量裸字母与鼠标组合键，视口聚焦时的键位冲突没有调研依据，需单独设计 key context。
 
 | 动作 | 建议键位 | 依据 |
 |---|---|---|
@@ -274,11 +274,11 @@ Claude Code desktop 的 pane 可拖动、调宽、最小化、弹出为独立窗
 | 回退到旧消息 | 空输入时 `Esc Esc`，或点击用户消息卡片 | Codex、Claude Code、Gemini、Codewhale；Zed 的点击编辑 |
 | 对话流滚动 | `PageUp/PageDown`、`Ctrl+Home/End`；`Shift+PageUp/PageDown` 跳上 / 下一条消息 | Zed（pi 与 Claude Code 另有"跳到上 / 下一条用户 prompt"的键位） |
 
-**审批流。** 建议审批位置采用"卡片内加活动栏"双锚定：待批的工具卡片边框变为警示色（Goose 的琥珀边框），同时活动栏出现同一请求的操作按钮；笔记的推断是这样能把审批与具体动作绑定，又不要求用户滚动去找。选项固定为三个加一个下拉：**允许一次、始终允许（下拉选择范围：本会话 / 此类操作 / 此前缀）、拒绝**，这是 Zed、opencode、Crush、Gemini 的最大公约数。主按钮文案随动作类型变化，沿用 Cline 的配置表思路；CAD 语境下的具体动词（例如"应用修改""执行脚本"）需要 nanobot 自己定义，调研没有对应先例。拒绝后就地展开反馈输入（opencode 与 Kilo 的做法），`Enter` 提交、`Esc` 取消；同时保留 Cline 的隐式通道，即审批等待期间直接在输入框打字发送等同于"拒绝并附反馈"。"始终允许"先进一步确认，展示规则实际覆盖的范围，对应 opencode 的二次确认页与 Claude Code "规则只覆盖选项所写明的内容"的原则。权限档位建议做成常显的拨盘而非埋在设置里，三到四档即可（逐项询问 / 自动接受低风险 / 只规划不执行 / 完全放行），档位显示在输入框下方状态行，变更在对话流留一行痕迹，这是 Codewhale 的做法。档位与"计划模式"是否正交，Crush 选择正交、Claude Code 与 Codewhale 选择合并在同一循环里，两者都可行。Amp 与 pi 的"完全不问"路线不建议作为默认：笔记的判断是它依赖云沙箱隔离或用户自担，而 nanobot 是直接操作本地设计文档的桌面壳。
+**审批流。** 建议审批位置采用"卡片内加活动栏"双锚定：待批的工具卡片边框变为警示色（Goose 的琥珀边框），同时活动栏出现同一请求的操作按钮；笔记的推断是这样能把审批与具体动作绑定，又不要求用户滚动去找。选项固定为三个加一个下拉：**允许一次、始终允许（下拉选择范围：本会话 / 此类操作 / 此前缀）、拒绝**，这是 Zed、opencode、Crush、Gemini 的最大公约数。主按钮文案随动作类型变化，沿用 Cline 的配置表思路；具体领域语境下的动词需要产品自己定义，调研没有对应先例。拒绝后就地展开反馈输入（opencode 与 Kilo 的做法），`Enter` 提交、`Esc` 取消；同时保留 Cline 的隐式通道，即审批等待期间直接在输入框打字发送等同于"拒绝并附反馈"。"始终允许"先进一步确认，展示规则实际覆盖的范围，对应 opencode 的二次确认页与 Claude Code "规则只覆盖选项所写明的内容"的原则。权限档位建议做成常显的拨盘而非埋在设置里，三到四档即可（逐项询问 / 自动接受低风险 / 只规划不执行 / 完全放行），档位显示在输入框下方状态行，变更在对话流留一行痕迹，这是 Codewhale 的做法。档位与"计划模式"是否正交，Crush 选择正交、Claude Code 与 Codewhale 选择合并在同一循环里，两者都可行。Amp 与 pi 的"完全不问"路线不建议作为默认：笔记的判断是它依赖云沙箱隔离或用户自担，而 nanobot 是直接操作本地设计文档的桌面壳。
 
 **排队与插话。** 建议默认排队，逐条提供 Steer 开关与"立即发送"，即 Zed 的模型，再加上 Goose 的队列项编辑、重排与删除。选排队而非 Amp 式默认 steer 的理由是推断性的：设计类操作往往改动模型状态，中途改变方向的代价可能高于代码场景，这一点没有调研证据直接支持。无论选哪边，必须把两种投递语义在数据模型里分开（Cline 的 `delivery: queue | steer`），并明确规定**处理排队消息不得隐式批准任何待决审批**，Roo 的反例已经说明后果。发送按钮按 Zed 的三态切换图标：空闲为发送、忙且有输入为排队、忙且无输入为停止。
 
-**回退。** 建议以用户消息为粒度，入口就是点击已发送的用户消息卡片，进入编辑态时其后内容盖一层半透明遮罩（Zed），确认时给出两到三个选项：只回退对话、回退对话并恢复产品状态、分叉为新会话（Cline 的 Reset Chat / Reset Code，加 Goose 的 Fork Session）。回退后保留一条可重做的横幅直到发出新消息（Kilo）。**这里有一个调研无法回答的问题**：所有被调研的检查点实现都建立在 git 或影子 git 仓库之上，nanobot 面向的 CAD 文档如何做快照、Rhai 脚本插件造成的副作用能否撤销，没有任何先例；可以确定的只有 Claude Code 与 Gemini 的教训，即必须在界面上诚实标注哪些改动不在检查点覆盖范围内（两者都不恢复由 shell 造成的改动）。
+**回退。** 建议以用户消息为粒度，入口就是点击已发送的用户消息卡片，进入编辑态时其后内容盖一层半透明遮罩（Zed），确认时给出两到三个选项：只回退对话、回退对话并恢复产品状态、分叉为新会话（Cline 的 Reset Chat / Reset Code，加 Goose 的 Fork Session）。回退后保留一条可重做的横幅直到发出新消息（Kilo）。**这里有一个调研无法回答的问题**：所有被调研的检查点实现都建立在 git 或影子 git 仓库之上，nanobot 面向的领域文档如何做快照、Rhai 脚本插件造成的副作用能否撤销，没有任何先例；可以确定的只有 Claude Code 与 Gemini 的教训，即必须在界面上诚实标注哪些改动不在检查点覆盖范围内（两者都不恢复由 shell 造成的改动）。
 
 **会话状态徽标。** 建议五态，直接对应 Zed 的 `AgentThreadStatus`：运行中（旋转指示）、等待确认（警示色，最高优先级）、完成未读（强调色圆点）、出错（错误色圆点）、已读完成（无徽标）。笔记的归纳是会话级状态至少要区分"运行中 / 等用户 / 完成未读 / 出错"四类，"完成但未读"最容易漏掉；Goose、Vibe Kanban、Nimbalyst 三家的分类基本一致。分组标题上汇总"N 个等待处理"，对应 Zed 的 `waiting_thread_count` 与 Codex 指挥中心的 "Needs you" 过滤。后台会话的视图实体建议像 Zed 那样有限保活（Zed 的默认是 5 个）。
 
@@ -290,7 +290,7 @@ Claude Code desktop 的 pane 可拖动、调宽、最小化、弹出为独立窗
 
 **字体层级。** 建议两种字体角色：UI 字体用于助手正文与一切控件，等宽字体用于用户消息、命令、路径、代码与输出，这是 Zed 的分工。字号四级：正文 14px、面板内次级标签与工具名 13px、用户消息与输出 12px、角标 10px，对应 Zed 的 `TextSize` 与 `agent_buffer_font_size`（[typography.rs](https://github.com/zed-industries/zed/blob/f0d896f2c18a543335eb155f729d36b624695591/crates/ui/src/styles/typography.rs#L94)）。会话工作区建议支持独立于全局的字号缩放；Zed 用 `WithRemSize` 改写子树 rem 基准实现，该工具在 GPL 的 `ui` crate 内，nanobot 需自行实现等价物或改用主题字号。
 
-**图标与动效。** 图标按工具种类而非工具名映射，可直接采用 ACP 的十类 `ToolKind`（read、edit、delete、move、search、execute、think、fetch、switch_mode、other）作为分类基准（[ACP tool-calls](https://agentclientprotocol.com/protocol/tool-calls)），再为 CAD 操作补充自己的类别。图标资源不能取自 Zed。动效限制在四种，全部有明确语义：生成中的点状 spinner、等待确认的另一种 spinner（Zed 用沙漏变体区分两者）、标题或占位内容生成中的透明度脉冲或 shimmer、运行中工具的旋转图标。流式文本按固定节拍匀速揭示（Zed 为 16ms，Codex 在积压时切换到追赶模式）。应提供"减少动效"开关，Claude Code 与 opencode 都有。Claude Code 的"spinner 10 秒后变琥珀色、权限卡住时变红"是低成本的状态补充，可选。
+**图标与动效。** 图标按工具种类而非工具名映射，可直接采用 ACP 的十类 `ToolKind`（read、edit、delete、move、search、execute、think、fetch、switch_mode、other）作为分类基准（[ACP tool-calls](https://agentclientprotocol.com/protocol/tool-calls)），再为领域操作补充自己的类别。图标资源不能取自 Zed。动效限制在四种，全部有明确语义：生成中的点状 spinner、等待确认的另一种 spinner（Zed 用沙漏变体区分两者）、标题或占位内容生成中的透明度脉冲或 shimmer、运行中工具的旋转图标。流式文本按固定节拍匀速揭示（Zed 为 16ms，Codex 在积压时切换到追赶模式）。应提供"减少动效"开关，Claude Code 与 opencode 都有。Claude Code 的"spinner 10 秒后变琥珀色、权限卡住时变红"是低成本的状态补充，可选。
 
 ### 许可边界：借规格不借代码，GPUI Kit 可用但逐项验收
 
@@ -305,7 +305,7 @@ GPUI Kit 一侧，README 声明 Apache-2.0、75 个以上组件、可选 `gpui-f
 | 范围 | 未覆盖或待确认的内容 |
 |---|---|
 | 整体方法 | 没有查看任何截图；像素级外观、实际配色与字体观感均未确认。闭源产品只依据文档 |
-| nanobot 自身 | gpui-fast 是否包含 `FollowMode`、`splice_focusable`、`pause_following_tail` 等列表 API；GPUI Kit 各组件的实际 API 与成熟度；`gpui-kit` 与 `gpui-component` 的版本对应；原生 surface 与 deferred 浮层、PopUp 窗口、分隔条拖拽的实际行为；CAD 文档级检查点；视口聚焦时的键位冲突。这些都没有任何调研对象可参照 |
+| nanobot 自身 | gpui-fast 是否包含 `FollowMode`、`splice_focusable`、`pause_following_tail` 等列表 API；GPUI Kit 各组件的实际 API 与成熟度；`gpui-kit` 与 `gpui-component` 的版本对应；原生 surface 与 deferred 浮层、PopUp 窗口、分隔条拖拽的实际行为；领域文档级检查点；视口聚焦时的键位冲突。这些都没有任何调研对象可参照 |
 | Zed | checkpoint / "Restore checkpoint" 在当前源码中未找到，旧按钮是否已移除、rewind 是否回滚文件未验证；macOS 键位未读；工具栏高度、字体家族默认值、主题色 token 全集未读；`Markdown::append` 是否真正增量解析未读实现；Threads Sidebar 宿主 `MultiWorkspace` 未读；Dock 的 resize 与比例尺寸算法未读；subagent 卡片完整布局未细读；"Zed 1.0 于 2026-04-29 发布"仅见二手来源；Claude Code / Codex / ACP Registry / Terminal Threads 几篇后续博文仅取自搜索摘要 |
 | Codex CLI | 官方文档无 TUI 布局描述；`Enter` 在运行中进入哪一级队列未核实；沙箱与审批策略的命令行参数未能从官方文档核实；大段粘贴是否折叠未确认；`/keymap` 默认键位全表未读；`sidebar_*`、`pets`、`daybreak` 等新功能未读；PR 历史未检索 |
 | Claude Code | 助手消息与工具标题行的确切字形；diff 是否有并排或词级高亮；Markdown 渲染规则；文件编辑权限提示的确切选项文案；`/resume` 选择器与 `/permissions` 对话框细节；内建页脚的完整默认内容；桌面通知配置 |

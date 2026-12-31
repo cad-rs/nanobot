@@ -15,7 +15,7 @@ pub enum ToolContract {
     ReadOnly,
     /// Changes the subject; no stronger structural promise.
     Mutating,
-    /// A **product-defined** contract (e.g. a CAD harness's
+    /// A **product-defined** contract (e.g. a domain harness's
     /// `adds_one_feature`). The framework does not interpret it — it only
     /// passes the name to the product's verifier, which knows what the
     /// promise means and how to check it.

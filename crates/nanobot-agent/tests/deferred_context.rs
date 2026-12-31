@@ -85,8 +85,8 @@ fn deferred_text_and_multiple_images_ride_one_next_step() {
     let executor = Arc::new(DeferringExecutor {
         deferred: Mutex::new(vec![
             DeferredContext::text("receipt is stale"),
-            DeferredContext::with_image("HARN view snapshot", "data:image/png;base64,AAAA"),
-            DeferredContext::with_attachment("HARN drawing", reference.clone()),
+            DeferredContext::with_image("view snapshot", "data:image/png;base64,AAAA"),
+            DeferredContext::with_attachment("reference image", reference.clone()),
         ]),
     });
     let agent = Agent::new(session, runtime, ToolPipeline::new(registry, Arc::new(AutoApprovalPolicy)));
@@ -107,8 +107,8 @@ fn deferred_text_and_multiple_images_ride_one_next_step() {
         .collect();
     assert!(
         users.iter().any(|m| m.content.contains("receipt is stale")
-            && m.content.contains("HARN view snapshot")
-            && m.content.contains("HARN drawing")
+            && m.content.contains("view snapshot")
+            && m.content.contains("reference image")
             && m.images
                 == vec![
                     "data:image/png;base64,AAAA".to_string(),
@@ -122,7 +122,7 @@ fn deferred_text_and_multiple_images_ride_one_next_step() {
     let logged = agent.session().events().into_iter().find_map(|entry| {
         match entry.event {
             SessionEvent::UserMessage { content, images, .. }
-                if content.contains("HARN drawing") =>
+                if content.contains("reference image") =>
             {
                 Some(images)
             }

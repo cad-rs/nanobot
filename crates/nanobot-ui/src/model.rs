@@ -5,7 +5,7 @@
 //! *vocabulary* (ids, lifecycle status, plan phases, conversation blocks) and
 //! the *store* arithmetic (one project open at a time, a session index per
 //! project). What it does **not** fix is the session's own type: a harness has
-//! its own domain surfaces (a CAD session carries a feature tree and checks), so
+//! its own domain surfaces (a product session carries its own structures and checks), so
 //! the session is product-defined and reaches the shell through
 //! [`SessionView`], exactly the way a product reaches the harness through
 //! `harness.toml` and the tool executor.
@@ -206,7 +206,7 @@ pub struct BranchMarker {
 /// The active session's whole workspace — the "one unit" a switch replaces.
 ///
 /// The product implements this over its own session type, so its domain
-/// surfaces (a feature tree, properties, checks) stay in the product while the
+/// surfaces (product-specific panels, fields, checks) stay in the product while the
 /// generic surfaces the shell renders are read through this trait.
 pub trait WorkspaceView: Clone + 'static {
     fn session_id(&self) -> &SessionId;

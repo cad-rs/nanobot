@@ -1,4 +1,4 @@
-//! Inbox: dual-queue message buffer for the agent (design-harness 10.5).
+//! Inbox: dual-queue message buffer for the agent.
 //!
 //! The inbox maintains two queues:
 //! - `next_turn`: messages that start a new turn

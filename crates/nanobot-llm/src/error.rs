@@ -1,4 +1,4 @@
-//! Error types for the LLM provider adapter layer (design-harness 10.5).
+//! Error types for the LLM provider adapter layer.
 
 use thiserror::Error;
 

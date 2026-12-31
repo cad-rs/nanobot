@@ -4,7 +4,7 @@
 //! entry point registers panels, views, commands and toolbar items. A script
 //! panel renders a `gpui-rhai` declarative `UiNode` tree — never arbitrary code
 //! — and a plugin never contributes domain capability: that stays a
-//! compile-time Rust module (the trust boundary of design-harness §5/§20).
+//! compile-time Rust module (the framework's trust boundary).
 //!
 //! ```text
 //! plugin.toml  ->  manifest (id / api_version / entry_point / permissions)

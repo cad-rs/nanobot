@@ -12,9 +12,8 @@
 //! - [`license`] — offline licenses: an ed25519-signed entitlement token
 //!   the harness verifies at load with only a public key, for the air-gapped
 //!   lab and the perpetual desktop sale.
-//! - [`supabase`] — the rcad.app web session shared by the site's apps
-//!   (`harn` web, `creator` web, the console): a provider that reads the
-//!   console's Supabase session from local storage.
+//! - [`supabase`] — a shared Supabase web session: a provider that maps the
+//!   product's stored Supabase session onto the account seam.
 
 pub mod error;
 #[cfg(not(target_family = "wasm"))]

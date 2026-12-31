@@ -191,10 +191,10 @@ impl Render for Markdown {
 fn answer(paragraphs: usize) -> String {
     (0..paragraphs)
         .map(|ix| match ix % 4 {
-            0 => format!("## Step {ix}\n\nThe bracket needs **four** M6 holes on a `40 mm` pitch.\n\n"),
-            1 => "- pick the top face\n- sketch the pattern\n- cut through all\n\n".to_string(),
-            2 => "```rhai\nlet holes = pattern(4, 40.0);\nbody.cut(holes);\n```\n\n".to_string(),
-            _ => "Verification passed: the wall thickness stays above the minimum everywhere.\n\n"
+            0 => format!("## Step {ix}\n\nThe workspace needs **four** entries on a `40 mm` grid.\n\n"),
+            1 => "- open the record\n- update the fields\n- save the result\n\n".to_string(),
+            2 => "```rhai\nlet entries = build(4, 40.0);\napply(entries);\n```\n\n".to_string(),
+            _ => "Verification passed: all required fields stay complete everywhere.\n\n"
                 .to_string(),
         })
         .collect()
@@ -251,7 +251,7 @@ fn markdown_takes_streamed_appends_and_selects(cx: &mut TestAppContext) {
     state.update(cx, |state, cx| state.select_all(cx));
     let selected = state.read_with(cx, |state, _| state.selected_text());
     assert!(selected.contains("four"), "{selected:.80}");
-    assert!(selected.contains("let holes = pattern(4, 40.0);"));
+    assert!(selected.contains("let entries = build(4, 40.0);"));
     let last_heading = format!("Step {}", (paragraphs - 1) / 4 * 4);
     assert!(selected.contains(&last_heading), "the end of the answer is there");
 
@@ -361,15 +361,15 @@ fn composer(cx: &mut TestAppContext) -> (Entity<TextareaState>, &mut VisualTestC
 fn a_mention_becomes_one_atomic_token(cx: &mut TestAppContext) {
     let (state, cx) = composer(cx);
 
-    // The user typed "@Bod" and picked "Body1" from the completion list: the
+    // The user typed "@Wid" and picked "Widget" from the completion list: the
     // typed range is replaced by a token.
-    cx.simulate_input("cut holes in @Bod");
+    cx.simulate_input("update items in @Wid");
     state.update_in(cx, |state, window, cx| {
         let end = state.value().len();
         state
             .replace_range_with_token(
                 end - 4..end,
-                InlineToken::new("feature:body1", "@Body1").with_label("Body1"),
+                InlineToken::new("item:widget1", "@Widget").with_label("Widget"),
                 window,
                 cx,
             )
@@ -377,14 +377,14 @@ fn a_mention_becomes_one_atomic_token(cx: &mut TestAppContext) {
     });
     draw(cx);
     state.read_with(cx, |state, _| {
-        assert_eq!(state.value().as_ref(), "cut holes in @Body1");
+        assert_eq!(state.value().as_ref(), "update items in @Widget");
         let tokens = state.tokens();
         assert_eq!(tokens.len(), 1);
-        assert_eq!(tokens[0].token().id().as_ref(), "feature:body1");
-        assert_eq!(tokens[0].range(), 13..19);
-        assert_eq!(state.cursor(), 19, "the caret sits after the token");
+        assert_eq!(tokens[0].token().id().as_ref(), "item:widget1");
+        assert_eq!(tokens[0].range(), 16..23);
+        assert_eq!(state.cursor(), 23, "the caret sits after the token");
         assert!(
-            state.range_to_bounds(&(13..19)).is_some(),
+            state.range_to_bounds(&(16..23)).is_some(),
             "the token has a place on screen"
         );
     });
@@ -392,21 +392,21 @@ fn a_mention_becomes_one_atomic_token(cx: &mut TestAppContext) {
     // Typing continues after it, and the token's range holds.
     cx.simulate_input(" please");
     state.read_with(cx, |state, _| {
-        assert_eq!(state.value().as_ref(), "cut holes in @Body1 please");
-        assert_eq!(state.tokens()[0].range(), 13..19);
+        assert_eq!(state.value().as_ref(), "update items in @Widget please");
+        assert_eq!(state.tokens()[0].range(), 16..23);
     });
 
     // What is sent keeps the reference, not just its text.
     let content: InputContent = state.read_with(cx, |state, _| state.content());
-    assert_eq!(content.tokens()[0].token().id().as_ref(), "feature:body1");
+    assert_eq!(content.tokens()[0].token().id().as_ref(), "item:widget1");
 }
 
 #[gpui::test]
 fn backspace_removes_a_token_whole(cx: &mut TestAppContext) {
     let (state, cx) = composer(cx);
     state.update_in(cx, |state, window, cx| {
-        let content = InputContent::new("use @Body1")
-            .with_token(4..10, InlineToken::new("feature:body1", "@Body1"))
+        let content = InputContent::new("use @Widget")
+            .with_token(4..11, InlineToken::new("item:widget1", "@Widget"))
             .unwrap();
         state.set_value(content, window, cx);
         let end = state.value().len();
@@ -416,7 +416,7 @@ fn backspace_removes_a_token_whole(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("backspace");
     state.read_with(cx, |state, _| {
-        assert_eq!(state.value().as_ref(), "use ", "not \"use @Body\"");
+        assert_eq!(state.value().as_ref(), "use ", "not \"use @Widget\"");
         assert!(state.tokens().is_empty());
     });
 }

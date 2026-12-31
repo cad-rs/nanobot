@@ -1,4 +1,4 @@
-//! Integration tests for harn-session: Session append, derive_messages, persistence.
+//! Integration tests for nanobot-session: Session append, derive_messages, persistence.
 
 use nanobot_session::{
     AttachmentRef, ImageSource, ProjectedMessage, Session, SessionEvent, TurnEndReason,
@@ -64,7 +64,7 @@ fn derive_messages_projects_model_visible() {
 fn a_legacy_inline_image_still_projects() {
     let s = Session::new("image_test");
     s.append(SessionEvent::UserMessage {
-        content: "read the drawing".into(),
+        content: "read the image".into(),
         images: Vec::new(),
         image: Some("data:image/png;base64,AAAA".into()),
     });
@@ -73,7 +73,7 @@ fn a_legacy_inline_image_still_projects() {
     assert_eq!(
         messages[0],
         ProjectedMessage::User {
-            content: "read the drawing".into(),
+            content: "read the image".into(),
             images: vec![ImageSource::Url("data:image/png;base64,AAAA".into())],
         }
     );
@@ -83,7 +83,7 @@ fn a_legacy_inline_image_still_projects() {
 fn multiple_images_and_attachment_refs_project_in_order() {
     let s = Session::new("multi_image");
     let reference = AttachmentRef::new("att-1", "image/png")
-        .with_name("drawing.png")
+        .with_name("image.png")
         .with_bytes(4);
     s.append(SessionEvent::user_message_with_images(
         "two views",
@@ -128,7 +128,7 @@ fn truncate_to_rewinds_the_log_and_resumes_numbering() {
     }); // seq 1
     s.append(SessionEvent::ToolCall {
         id: "c1".into(),
-        name: "add_feature".into(),
+        name: "update_record".into(),
         arguments: serde_json::json!({}),
         seq: 0,
     }); // seq 2
@@ -172,7 +172,7 @@ fn truncate_past_the_end_is_a_noop() {
 
 #[test]
 fn persist_to_writes_the_log_as_it_grows() {
-    let path = std::env::temp_dir().join("harn_persist_to_test.jsonl");
+    let path = std::env::temp_dir().join("nanobot_persist_to_test.jsonl");
     std::fs::remove_file(&path).ok();
 
     let session = Session::new("persist_to");
@@ -204,7 +204,7 @@ fn persist_to_writes_the_log_as_it_grows() {
 fn a_rewind_reaches_the_file_on_the_next_append() {
     // The plan-reject path: rewind the log, then append the rejection. The
     // file must not keep the rolled-back work.
-    let path = std::env::temp_dir().join("harn_persist_rewind_test.jsonl");
+    let path = std::env::temp_dir().join("nanobot_persist_rewind_test.jsonl");
     std::fs::remove_file(&path).ok();
 
     let session = Session::new("rewind");
@@ -218,7 +218,7 @@ fn a_rewind_reaches_the_file_on_the_next_append() {
     });
     session.append(SessionEvent::ToolCall {
         id: "call_1".into(),
-        name: "add_feature".into(),
+        name: "update_record".into(),
         arguments: serde_json::json!({}),
         seq: 0,
     });
@@ -247,7 +247,7 @@ fn a_rewind_reaches_the_file_on_the_next_append() {
 fn audit_to_records_every_tool_call_with_its_outcome() {
     // The audit trail is the record of what was attempted: a call that failed
     // (or was refused) must be in it even though the document never moved.
-    let path = std::env::temp_dir().join("harn_audit_test.jsonl");
+    let path = std::env::temp_dir().join("nanobot_audit_test.jsonl");
     std::fs::remove_file(&path).ok();
 
     let session = Session::new("audit");
@@ -255,7 +255,7 @@ fn audit_to_records_every_tool_call_with_its_outcome() {
 
     session.append(SessionEvent::ToolCall {
         id: "call_1".into(),
-        name: "add_feature".into(),
+        name: "update_record".into(),
         arguments: serde_json::json!({"name": "plate"}),
         seq: 0,
     });
@@ -281,7 +281,7 @@ fn audit_to_records_every_tool_call_with_its_outcome() {
     assert_eq!(lines.len(), 2, "one record per call: {text}");
 
     let first: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
-    assert_eq!(first["tool"], "add_feature");
+    assert_eq!(first["tool"], "update_record");
     assert_eq!(first["success"], true);
     assert_eq!(first["arguments"]["name"], "plate");
 
@@ -378,7 +378,7 @@ fn reasoning_follows_the_response_to_its_tool_calls_and_stops_at_the_next_user()
     });
     s.append(SessionEvent::ToolCall {
         id: "c1".into(),
-        name: "add_feature".into(),
+        name: "update_record".into(),
         arguments: serde_json::json!({}),
         seq: 0,
     });

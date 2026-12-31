@@ -230,7 +230,7 @@ impl Entry {
         )
     }
 
-    /// A user message carrying one image data URL (a snapshot or drawing).
+    /// A user message carrying one image data URL (a snapshot or image).
     pub fn user_with_image(
         seq: u64,
         text: impl Into<String>,
@@ -528,7 +528,7 @@ mod tests {
             "summary",
             serde_json::json!({
                 "title": "inspect",
-                "stats": [{ "label": "solids", "value": "1" }]
+                "stats": [{ "label": "items", "value": "1" }]
             }),
         );
         assert!(call.is_card(), "a custom view renders as a card");

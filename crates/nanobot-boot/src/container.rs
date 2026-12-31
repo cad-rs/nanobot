@@ -1,14 +1,15 @@
 //! The generic project container: directory layout, session index, and the
-//! checksummed manifest machinery (extracted from the harn project layer —
-//! the CAD-specific manifest fields stayed with the product).
+//! checksummed manifest machinery; product-specific manifest fields stay
+//! with the product.
 //!
 //! A **project** is the container of one design effort: the member-document
 //! list, external references, skill / knowledge package selection, session
 //! index, and product extension fields. On disk it is a directory: a root
 //! manifest plus a state directory ([`ProjectPaths`] documents the layout).
 //! The neutral names are `project.toml` + `.harness/`; a product pins its own
-//! file names through [`ProjectPaths::named`] (harn keeps `project.harn.toml`
-//! + `.harn/`, for example).
+//! file names through [`ProjectPaths::named`] (a product can keep its own
+//! manifest and state-directory names, for example `project.acme.toml` +
+//! `.acme/`).
 //!
 //! The manifest type is the product's: it implements [`Manifest`] (validation,
 //! checksum access, the session index, project info) and the container
@@ -38,7 +39,7 @@ pub const STATE_DIR: &str = ".harness";
 /// Layout:
 ///
 /// ```text
-/// mybracket/                        # the project IS the working directory
+/// myproject/                        # the project IS the working directory
 /// ├── project.toml                  # manifest (product-overridable name)
 /// ├── member documents              # product's own file kinds
 /// ├── refs/                         # external source files
@@ -60,8 +61,8 @@ impl ProjectPaths {
     }
 
     /// A product-flavored layout: the manifest file name and the state
-    /// directory name are the product's to pin (harn keeps
-    /// `project.harn.toml` + `.harn/`, for example).
+    /// directory name are the product's to pin (for example
+    /// `project.acme.toml` + `.acme/`).
     pub fn named(
         root: impl Into<PathBuf>,
         manifest_file: &str,
@@ -554,7 +555,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("nb-boot-container-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
 
-        let mut project = Project::<TestManifest>::create(&root, TestManifest::new("bracket"))
+        let mut project = Project::<TestManifest>::create(&root, TestManifest::new("workspace"))
             .expect("create");
         assert!(root.join(MANIFEST_FILE).is_file());
         assert!(root.join(STATE_DIR).join("conversations").is_dir());
@@ -602,15 +603,15 @@ mod tests {
 
     #[test]
     fn paths_reject_escape_and_accept_inner_paths() {
-        let paths = ProjectPaths::new("C:/projects/bracket");
+        let paths = ProjectPaths::new("C:/projects/workspace");
         assert!(paths.resolve("refs/motor.step").is_ok());
         assert!(paths.resolve("/abs.step").is_err());
         assert!(paths.resolve("a/../../b.step").is_err());
 
-        let named = ProjectPaths::named("C:/projects/bracket", "project.harn.toml", ".harn");
+        let named = ProjectPaths::named("C:/projects/workspace", "project.acme.toml", ".acme");
         assert_eq!(
             named.manifest(),
-            std::path::Path::new("C:/projects/bracket").join("project.harn.toml")
+            std::path::Path::new("C:/projects/workspace").join("project.acme.toml")
         );
     }
 

@@ -1313,22 +1313,22 @@ mod tests {
     #[test]
     fn entries_become_rows() {
         let stream = rows(&[
-            Entry::user(1, "cut holes"),
-            Entry::thinking(2, "which face?", Some(900)),
+            Entry::user(1, "update items"),
+            Entry::thinking(2, "which sheet?", Some(900)),
             Entry::assistant(3, "On it."),
-            read(4, "Body1"),
-            read(5, "TopFace"),
+            read(4, "Sheet1"),
+            read(5, "Summary"),
             Entry::tool(
                 6,
-                ToolCall::new(ToolKind::Search, "holes", ToolStatus::Done),
+                ToolCall::new(ToolKind::Search, "missing rows", ToolStatus::Done),
             ),
             Entry::tool(
                 7,
-                ToolCall::new(ToolKind::Edit, "pattern_holes", ToolStatus::Running),
+                ToolCall::new(ToolKind::Edit, "update_rows", ToolStatus::Running),
             )
-            .with_anchor("Body1.TopFace"),
-            read(8, "Body1"),
-            Entry::check(9, "wall thickness", true),
+            .with_anchor("Sheet1.Summary"),
+            read(8, "Sheet1"),
+            Entry::check(9, "required fields", true),
             Entry::turn_end(10, "12s"),
         ]);
         assert_eq!(
@@ -1341,7 +1341,7 @@ mod tests {
         };
         assert_eq!(calls.iter().map(|(seq, _)| *seq).collect::<Vec<_>>(), [4, 5, 6]);
         assert!(matches!(stream[4].kind, RowKind::ToolCard(_)));
-        assert_eq!(stream[4].anchor.as_deref(), Some("Body1.TopFace"));
+        assert_eq!(stream[4].anchor.as_deref(), Some("Sheet1.Summary"));
         assert!(
             matches!(&stream[5].kind, RowKind::Tools(calls) if calls.len() == 1),
             "a card ends the run before it"
@@ -1350,7 +1350,7 @@ mod tests {
 
     #[test]
     fn a_long_answer_is_several_rows_and_only_the_last_streams() {
-        let entry = Entry::assistant_streaming(5, paragraphs(150)).with_anchor("Body1");
+        let entry = Entry::assistant_streaming(5, paragraphs(150)).with_anchor("Sheet1");
         let stream = rows(&[entry]);
         assert!(stream.len() > 2);
         assert_eq!(stream[0].key, RowKey { seq: 5, part: 0 });
@@ -1361,7 +1361,7 @@ mod tests {
             .collect();
         assert!(streaming[..streaming.len() - 1].iter().all(|s| !s));
         assert!(streaming[streaming.len() - 1]);
-        assert_eq!(stream[0].anchor.as_deref(), Some("Body1"));
+        assert_eq!(stream[0].anchor.as_deref(), Some("Sheet1"));
         assert!(stream[1..].iter().all(|row| row.anchor.is_none()), "one chip per entry");
     }
 
@@ -1439,8 +1439,8 @@ mod tests {
     fn a_run_is_summed_up_by_kind() {
         let call = |kind, title: &str, status| (0, ToolCall::new(kind, title, status));
         let done = ToolStatus::Done;
-        let one = [call(ToolKind::Read, "Body1.TopFace", done)];
-        assert_eq!(tools_summary(&one, Locale::En), "Body1.TopFace");
+        let one = [call(ToolKind::Read, "Sheet1.Summary", done)];
+        assert_eq!(tools_summary(&one, Locale::En), "Sheet1.Summary");
         let run = [
             call(ToolKind::Read, "a", done),
             call(ToolKind::Search, "b", done),
@@ -1477,7 +1477,7 @@ mod tests {
 
     #[test]
     fn a_diff_is_read_line_by_line() {
-        let text = "--- a/part\n+++ b/part\n@@ hole pattern @@\n count: 4\n-diameter: 6\n+diameter: 8\n+depth: 12\nplain";
+        let text = "--- a/part\n+++ b/part\n@@ row summary @@\n count: 4\n-count: 6\n+count: 8\n+total: 12\nplain";
         let (lines, added, removed) = diff_lines(text);
         assert_eq!((added, removed), (2, 1), "headers count as neither");
         use DiffLineKind::*;
@@ -1486,11 +1486,11 @@ mod tests {
             [
                 (Header, "--- a/part"),
                 (Header, "+++ b/part"),
-                (Header, "@@ hole pattern @@"),
+                (Header, "@@ row summary @@"),
                 (Context, "count: 4"),
-                (Removed, "diameter: 6"),
-                (Added, "diameter: 8"),
-                (Added, "depth: 12"),
+                (Removed, "count: 6"),
+                (Added, "count: 8"),
+                (Added, "total: 12"),
                 (Context, "plain"),
             ]
         );
