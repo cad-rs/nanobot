@@ -1,6 +1,7 @@
 //! JSONL persistence for the event log (design-harness 10.5).
 //!
-//! Layout: `.harn/conversations/<session-id>/events.jsonl`
+//! The product chooses the layout (for example
+//! `.harness/conversations/<session-id>/events.jsonl`).
 //! MVP uses full-snapshot writes (simple, validatable, diffable).
 //!
 //! On wasm32-unknown-unknown, `std::fs` compiles but every operation returns
@@ -34,14 +35,24 @@ pub fn save(path: &Path, entries: &[LogEntry]) -> std::io::Result<()> {
     product_kit::atomic_write(path, &bytes)
 }
 
-/// Map a `.harn/...` path to the OPFS-safe form (`_harn/...`).
+/// Map dot-prefixed path components to OPFS-safe names (`.state/...` ->
+/// `_state/...`).
 ///
-/// OPFS rejects dot-prefixed directory names, so the state directory is
-/// `_harn` rather than `.harn` (same convention as `harn-engine`).
-#[cfg(target_arch = "wasm32")]
+/// OPFS rejects dot-prefixed directory names; the product still chooses the
+/// state directory name, so the mapping is component-wise rather than tied to
+/// one product's `.harn` layout.
+#[cfg(any(target_arch = "wasm32", test))]
 fn opfs_path(path: &Path) -> String {
-    let s = path.to_string_lossy();
-    s.replace(".harn", "_harn")
+    path.to_string_lossy()
+        .split('/')
+        .map(|segment| match segment.strip_prefix('.') {
+            Some(rest) if !rest.is_empty() && segment != "." && segment != ".." => {
+                format!("_{rest}")
+            }
+            _ => segment.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// Save the event log to OPFS as a JSONL file (full snapshot).
@@ -267,5 +278,27 @@ mod opfs {
             .map_err(|_| "read failed")?
             .as_string()
             .ok_or_else(|| "text not a string".to_string())
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opfs_path_maps_any_dot_prefixed_component() {
+        assert_eq!(
+            opfs_path(Path::new(".harn/conversations/s1/events.jsonl")),
+            "_harn/conversations/s1/events.jsonl"
+        );
+        assert_eq!(
+            opfs_path(Path::new(".harness/conversations/s1/events.jsonl")),
+            "_harness/conversations/s1/events.jsonl"
+        );
+        assert_eq!(
+            opfs_path(Path::new("project/.state/events.jsonl")),
+            "project/_state/events.jsonl"
+        );
     }
 }

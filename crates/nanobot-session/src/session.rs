@@ -4,7 +4,7 @@
 //! projected from it via `derive_messages()` — never stored separately.
 //! "Model-visible means logged."
 //!
-//! Persistence: JSONL at `.harn/conversations/<session-id>/events.jsonl`.
+//! Persistence: JSONL under the product-chosen state directory.
 //! MVP uses full-snapshot writes (simple, validatable, diffable).
 
 use crate::event::SessionEvent;

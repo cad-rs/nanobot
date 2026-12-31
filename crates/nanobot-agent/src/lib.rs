@@ -1,4 +1,4 @@
-//! harn-agent: agent handle and turn/step driver (design-harness 10.5).
+//! nanobot-agent: agent handle and turn/step driver.
 //!
 //! This crate owns the agent loop driver:
 //! - `Agent` handle — `followup` / `steer` / `inject` / `cancel` / `run`

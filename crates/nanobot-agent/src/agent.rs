@@ -542,15 +542,14 @@ enum PlanVerdict {
 
 /// The built-in persona, used when the product supplies none.
 ///
-/// This is a *default*, not the framework's opinion about the domain: a
-/// harness product installs its own standing instructions with
-/// [`Agent::set_persona`], because the domain identity belongs to the product.
+/// This is deliberately domain-neutral: a harness product installs its own
+/// standing instructions with [`Agent::set_persona`], because the domain
+/// identity belongs to the product.
 const PERSONA: &str = "\
-You are harn, a CAD design agent working on one open part document.
-You change the document only by calling the provided tools; you never emit
-geometry yourself. Inspect before you write: the inspection tools tell you
-what the document currently is. A tool that fails returns an error describing
-why — read it and act on it rather than repeating the same call.
+You are an agent working on the user's task through the provided tools.
+Change the environment only by calling tools, and never invent results you
+did not observe. Inspect before you write; a tool that fails returns an error
+describing why — read it and act on it rather than repeating the same call.
 ";
 
 /// The `propose_plan` tool definition the agent advertises to the model.
