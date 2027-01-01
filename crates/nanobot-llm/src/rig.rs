@@ -115,6 +115,10 @@ pub struct RigAdapter {
     /// timer: the default blocks the current thread, which is right for a CLI
     /// and a test and wrong for a UI host.
     sleep: Arc<dyn Fn(Duration) + Send + Sync>,
+    /// Provider-specific request-body fields sent on every request, verbatim
+    /// (rig's `additional_params`, which the wire merges over the mapped
+    /// options). Opt-in; the adapter does not read or validate the fields.
+    extra_body: Option<serde_json::Value>,
 }
 
 /// The default backoff sleep.
@@ -202,6 +206,7 @@ impl RigAdapter {
             provider,
             retry: RetryPolicy::default(),
             sleep: Arc::new(blocking_sleep),
+            extra_body: None,
         }
     }
 
@@ -220,13 +225,51 @@ impl RigAdapter {
         self.sleep = sleep;
         self
     }
+
+    /// Send provider-specific request-body fields verbatim on every request
+    /// (e.g. `{"reasoning_effort": "low"}` for a model that reads it).
+    ///
+    /// The fields ride rig's `additional_params`, which the wire merges over
+    /// the options the adapter mapped; the adapter passes them through
+    /// without reading them, so a host that wants a provider knob turns it on
+    /// explicitly and the framework stays free of provider opinions.
+    pub fn with_extra_body(mut self, extra: serde_json::Value) -> Self {
+        self.extra_body = Some(extra);
+        self
+    }
+}
+
+/// Merge `extra` (a JSON object of provider-specific fields) into a rig
+/// request's `additional_params`. Non-object values are ignored; an existing
+/// object keeps its keys, with the same key replaced by `extra`'s.
+fn merge_extra_body(
+    mut request: CompletionRequest,
+    extra: &Option<serde_json::Value>,
+) -> CompletionRequest {
+    let Some(serde_json::Value::Object(extra)) = extra else {
+        return request;
+    };
+    if extra.is_empty() {
+        return request;
+    }
+    let mut merged = match request.additional_params.take() {
+        Some(serde_json::Value::Object(existing)) => existing,
+        _ => serde_json::Map::new(),
+    };
+    for (key, value) in extra {
+        merged.insert(key.clone(), value.clone());
+    }
+    request.additional_params = Some(serde_json::Value::Object(merged));
+    request
 }
 
 impl LlmAdapter for RigAdapter {
     fn stream<'a>(&'a self, request: LlmRequest) -> AdapterStream<'a> {
         let model = request.model.clone();
         let (rig_request, tool_names) = match to_completion_request(request) {
-            Ok(prepared) => prepared,
+            Ok((rig_request, tool_names)) => {
+                (merge_extra_body(rig_request, &self.extra_body), tool_names)
+            }
             Err(error) => return Box::pin(futures_util::stream::once(async move { Err(error) })),
         };
         let state = RigStream {
@@ -951,6 +994,41 @@ mod tests {
         assert_eq!(rig.tools[1].name.as_str(), "record_read_2");
         assert_eq!(names.canonical("record_read"), "record.read");
         assert_eq!(names.canonical("record_read_2"), "record_read");
+    }
+
+    #[test]
+    fn extra_body_fields_ride_additional_params_verbatim() {
+        let (rig, _) = to_completion_request(request(vec![Message::user("hi")])).expect("converted");
+        assert!(rig.additional_params.is_none(), "nothing is sent unless opted in");
+
+        let merged = merge_extra_body(
+            rig.clone(),
+            &Some(serde_json::json!({"reasoning_effort": "low", "seed": 7})),
+        );
+        assert_eq!(
+            merged.additional_params,
+            Some(serde_json::json!({"reasoning_effort": "low", "seed": 7}))
+        );
+
+        // An existing additional_params object keeps its keys; the extra
+        // body's same key wins. Non-object extras are ignored.
+        let mut existing = rig;
+        existing.additional_params = Some(serde_json::json!({"keep": true, "seed": 1}));
+        let merged = merge_extra_body(existing.clone(), &Some(serde_json::json!({"seed": 2})));
+        assert_eq!(
+            merged.additional_params,
+            Some(serde_json::json!({"keep": true, "seed": 2}))
+        );
+        let untouched = merge_extra_body(existing, &Some(serde_json::json!("not an object")));
+        assert_eq!(
+            untouched.additional_params,
+            Some(serde_json::json!({"keep": true, "seed": 1}))
+        );
+        let none = merge_extra_body(
+            to_completion_request(request(vec![Message::user("hi")])).unwrap().0,
+            &None,
+        );
+        assert!(none.additional_params.is_none());
     }
 
     #[test]
