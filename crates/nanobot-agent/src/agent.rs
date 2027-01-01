@@ -314,6 +314,15 @@ struct AgentInner {
     /// again on each later request, so a long tool loop grows the request
     /// without bound. `0` (the default) keeps every image.
     image_history_limit: Mutex<usize>,
+    /// Wall-clock deadline for one tool call, when the host set one.
+    ///
+    /// The turn timeout is a cooperative deadline on the agent's own thread:
+    /// a tool whose call never returns (a wedged kernel operation) would
+    /// block it forever. With a deadline set, the call runs on a worker
+    /// thread and the agent stops waiting at the limit, records a structured
+    /// `tool_timeout` result and continues; the abandoned call is left
+    /// behind. `None` (the default) waits as long as the tool takes.
+    tool_timeout: Mutex<Option<std::time::Duration>>,
 }
 
 /// The model id the agent uses when the product sets none: the
@@ -621,6 +630,7 @@ impl Agent {
                 telemetry: Mutex::new(Arc::new(NoopTelemetryContext)),
                 compaction_threshold: Mutex::new(DEFAULT_COMPACTION_THRESHOLD),
                 image_history_limit: Mutex::new(0),
+                tool_timeout: Mutex::new(None),
             }),
         }
     }
@@ -1168,7 +1178,48 @@ impl Agent {
             .session
             .append(SessionEvent::CheckRun { check_id: check_id.clone() });
 
-        let outcome = executor.apply(name, args);
+        let outcome = match self.tool_timeout() {
+            None => executor.apply(name, args),
+            Some(limit) => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let worker = Arc::clone(executor);
+                let call_name = name.to_string();
+                let call_args = args.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(worker.apply(&call_name, &call_args));
+                });
+                match rx.recv_timeout(limit) {
+                    Ok(outcome) => outcome,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => WriteOutcome {
+                        reply: serde_json::json!({
+                            "ok": false,
+                            "error": {
+                                "code": "tool_timeout",
+                                "detail": format!(
+                                    "tool `{name}` did not return within {}s and was abandoned;                                      its result is unknown — verify the state before relying on it",
+                                    limit.as_secs_f64()
+                                ),
+                            }
+                        })
+                        .to_string(),
+                        accepted: false,
+                        checks: Vec::new(),
+                    },
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => WriteOutcome {
+                        reply: serde_json::json!({
+                            "ok": false,
+                            "error": {
+                                "code": "tool_panicked",
+                                "detail": format!("tool `{name}` ended without a result"),
+                            }
+                        })
+                        .to_string(),
+                        accepted: false,
+                        checks: Vec::new(),
+                    },
+                }
+            }
+        };
         self.inner.session.append(SessionEvent::ToolCall {
             id: id.to_string(),
             name: name.to_string(),
@@ -1321,6 +1372,20 @@ impl Agent {
     /// changes while the history is under the limit.
     pub fn set_image_history_limit(&self, limit: usize) {
         *self.inner.image_history_limit.lock().unwrap() = limit;
+    }
+
+    /// The per-tool-call wall-clock deadline, when one is set.
+    pub fn tool_timeout(&self) -> Option<std::time::Duration> {
+        *self.inner.tool_timeout.lock().unwrap()
+    }
+
+    /// Bound one tool call to `timeout` (the default, `None`, waits for the
+    /// tool). The call runs on a worker thread; past the limit the agent
+    /// records a `tool_timeout` error result and continues, leaving the
+    /// abandoned thread behind. This is the one deadline that can cut a tool
+    /// which never returns, since the turn timeout only runs between steps.
+    pub fn set_tool_timeout(&self, timeout: Option<std::time::Duration>) {
+        *self.inner.tool_timeout.lock().unwrap() = timeout;
     }
 
     /// Apply [`Agent::set_image_history_limit`] to a request: drop the
