@@ -308,6 +308,12 @@ struct AgentInner {
     /// The projected history is what the model's context window sees, and a
     /// long negotiation grows it without bound. `0` disables compaction.
     compaction_threshold: Mutex<usize>,
+    /// How many of the most recent images the model-visible history keeps.
+    ///
+    /// Every image a tool defers stays in the projected history and is sent
+    /// again on each later request, so a long tool loop grows the request
+    /// without bound. `0` (the default) keeps every image.
+    image_history_limit: Mutex<usize>,
 }
 
 /// The model id the agent uses when the product sets none: the
@@ -515,11 +521,10 @@ const MAX_VERIFY_RETRIES: u32 = 2;
 pub const DEFAULT_COMPACTION_THRESHOLD: usize = 400;
 
 /// The instruction the summarizer gets.
-const COMPACT_PROMPT: &str = "You are compressing an earlier part of a design \
-session. Write a compact but complete summary of the design intent, the \
-decisions made, the assumptions recorded and the verification results so far. \
-Preserve concrete values (frequencies, counts, dimensions) and anything still \
-open. Do not add new decisions.";
+const COMPACT_PROMPT: &str = "You are compressing an earlier part of a work \
+session. Write a compact but complete summary of the goal, the decisions made, \
+the assumptions recorded and the verification results so far. Preserve \
+concrete values and anything still open. Do not add new decisions.";
 
 /// How many tokens the summary may take.
 const COMPACT_MAX_TOKENS: u32 = 1024;
@@ -615,6 +620,7 @@ impl Agent {
                 plan_verifier: Mutex::new(None),
                 telemetry: Mutex::new(Arc::new(NoopTelemetryContext)),
                 compaction_threshold: Mutex::new(DEFAULT_COMPACTION_THRESHOLD),
+                image_history_limit: Mutex::new(0),
             }),
         }
     }
@@ -1293,6 +1299,65 @@ impl Agent {
         *self.inner.compaction_threshold.lock().unwrap() = max_messages;
     }
 
+    /// How many of the most recent images the model-visible history keeps.
+    ///
+    /// `0` (the default) keeps every image. See
+    /// [`Agent::set_image_history_limit`].
+    pub fn image_history_limit(&self) -> usize {
+        *self.inner.image_history_limit.lock().unwrap()
+    }
+
+    /// Bound the images the model's context window carries to the `limit`
+    /// most recent ones.
+    ///
+    /// Every image a tool defers (a crop, a render) stays in the projected
+    /// history and is sent again on each later request of the turn, so a
+    /// long tool loop grows the request without bound. With a limit set,
+    /// the oldest images beyond it leave the request; the user message that
+    /// carried them says how many went, so the model knows what it can no
+    /// longer see, and one `context:image_history` check result records the
+    /// omission per turn. The session log keeps every image — this is a
+    /// projection budget, like compaction, not a rewrite — and nothing
+    /// changes while the history is under the limit.
+    pub fn set_image_history_limit(&self, limit: usize) {
+        *self.inner.image_history_limit.lock().unwrap() = limit;
+    }
+
+    /// Apply [`Agent::set_image_history_limit`] to a request: drop the
+    /// oldest images beyond the limit, oldest message first, and note the
+    /// omission on each user message that lost some. Returns how many
+    /// images went.
+    fn apply_image_history_limit(&self, messages: &mut [Message]) -> usize {
+        let limit = self.image_history_limit();
+        if limit == 0 {
+            return 0;
+        }
+        let total: usize = messages.iter().map(|message| message.images.len()).sum();
+        let mut to_drop = total.saturating_sub(limit);
+        if to_drop == 0 {
+            return 0;
+        }
+        let omitted = to_drop;
+        for message in messages.iter_mut() {
+            if to_drop == 0 {
+                break;
+            }
+            let drop = message.images.len().min(to_drop);
+            if drop == 0 {
+                continue;
+            }
+            message.images.drain(..drop);
+            to_drop -= drop;
+            if message.role == nanobot_llm::Role::User {
+                message.content.push_str(&format!(
+                    "\n\n[{drop} image(s) omitted: the image history is limited to the {limit} most \
+                     recent]"
+                ));
+            }
+        }
+        omitted
+    }
+
     /// Compact the older turns of the model history into a `CompactionEntry`.
     ///
     /// The projected history is what the model's context window sees, and a
@@ -1549,6 +1614,7 @@ impl Agent {
             let mut verify_retries: u32 = 0;
             let mut turn_reason = TurnEndReason::Completed;
             let mut modality_noted = false;
+            let mut image_history_noted = false;
             loop {
                 // Tool debt is evaluated per step: a step continues only if
                 // *this* step produced tool calls (or a steering message is
@@ -1680,6 +1746,28 @@ impl Agent {
                             })),
                         });
                     }
+                }
+                // Image history budget: applied after the modality gate so
+                // it counts what is actually sent. One check result per turn
+                // records that the context was trimmed.
+                let omitted = self.apply_image_history_limit(&mut messages);
+                if omitted > 0 && !image_history_noted {
+                    image_history_noted = true;
+                    self.inner.session.append(SessionEvent::CheckResult {
+                        check_id: "context:image_history".to_string(),
+                        passed: false,
+                        details: format!(
+                            "{omitted} image(s) omitted: the image history is limited to the {} \
+                             most recent",
+                            self.image_history_limit()
+                        ),
+                        measurements: Default::default(),
+                        scorer_version: None,
+                        payload: Some(serde_json::json!({
+                            "limit": self.image_history_limit(),
+                            "omitted": omitted,
+                        })),
+                    });
                 }
                 let wire_model = self.wire_model();
                 let request = LlmRequest {
